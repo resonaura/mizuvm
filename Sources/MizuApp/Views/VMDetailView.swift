@@ -22,24 +22,15 @@ struct VMDetailView: View {
         state.status == .running || state.status == .starting || state.status == .stopping
     }
 
+    private var accent: Color {
+        MizuTheme.accentColor(for: vm.osFamily, backend: vm.backend)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            headerBar
-            Divider()
-
             if vm.utmSuspendedWarning {
                 suspendedWarningBanner
             }
-
-            Picker("", selection: $selectedTab.value) {
-                ForEach(DetailTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 340)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
 
             switch selectedTab.value {
             case .overview:
@@ -49,6 +40,16 @@ struct VMDetailView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("", selection: $selectedTab.value) {
+                    ForEach(DetailTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 270)
+            }
+
             ToolbarItemGroup(placement: .primaryAction) {
                 if !isRunning {
                     Button {
@@ -64,13 +65,6 @@ struct VMDetailView: View {
                         Label("Shut Down", systemImage: "power")
                     }
                     .help("Graceful ACPI Shut Down")
-
-                    Button {
-                        model.forceStopVM(vm.id)
-                    } label: {
-                        Label("Force Stop", systemImage: "stop.circle.fill")
-                    }
-                    .help("Force Terminate QEMU")
 
                     Button {
                         model.sendCtrlAltDel(vm.id)
@@ -107,55 +101,6 @@ struct VMDetailView: View {
         }
     }
 
-    private var headerBar: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(MizuTheme.accentColor(for: vm.osFamily, backend: vm.backend).opacity(0.18))
-                    .frame(width: 44, height: 44)
-                Image(systemName: vm.osFamily.sfSymbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(MizuTheme.accentColor(for: vm.osFamily, backend: vm.backend))
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(vm.name)
-                        .font(.title2.bold())
-                    statusBadge
-                    if vm.backend == .aero3d {
-                        Label("Aero 3D Metal", systemImage: "sparkles")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(MizuTheme.aeroCyan.opacity(0.18), in: Capsule())
-                            .foregroundStyle(MizuTheme.aeroCyan)
-                    }
-                }
-                Text(vm.notes.isEmpty ? "\(vm.osFamily.label) • \(vm.backend.label)" : vm.notes)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-    }
-
-    private var statusBadge: some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(MizuTheme.statusColor(for: state.status))
-                .frame(width: 8, height: 8)
-            Text(state.pid != nil ? "\(state.status.label) (PID \(state.pid!))" : state.status.label)
-                .font(.caption.weight(.medium))
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(.quaternary.opacity(0.6), in: Capsule())
-    }
-
     private var suspendedWarningBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -164,7 +109,7 @@ struct VMDetailView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("This UTM VM currently has a saved suspended state")
                     .font(.callout.weight(.semibold))
-                Text("Shut it down cleanly inside UTM (or Clear Saved State) before launching it here to avoid qcow2 snapshot conflicts.")
+                Text("Shut it down cleanly inside UTM (or Clear Saved State) before launching here to avoid qcow2 snapshot conflicts.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -174,17 +119,19 @@ struct VMDetailView: View {
                 cleared.utmSuspendedWarning = false
                 model.updateVM(cleared)
             }
-            .buttonStyle(.bordered)
+            .mizuGlassButton()
             .controlSize(.small)
         }
         .padding(12)
-        .background(Color.orange.opacity(0.12))
+        .mizuGlassRoundedRect(cornerRadius: 12, variant: .regular, tint: .orange.opacity(0.22))
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
     }
 
     private var overviewContent: some View {
         ScrollView {
             VStack(spacing: 18) {
-                heroPreviewCard
+                heroStageCard
                 hardwareGrid
                 mediaAndActionsCard
             }
@@ -192,65 +139,160 @@ struct VMDetailView: View {
         }
     }
 
-    private var heroPreviewCard: some View {
+    private var heroStageCard: some View {
         ZStack {
+            // Backdrop: real screenshot or mizu Aero glass gradient
             if let shot = vm.screenshotPath, let nsImage = NSImage(contentsOfFile: shot) {
                 Image(nsImage: nsImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(height: 230)
+                    .frame(height: 270)
                     .clipped()
-                    .overlay(Color.black.opacity(isRunning ? 0.18 : 0.35))
+                    .overlay(
+                        LinearGradient(
+                            colors: [.black.opacity(0.55), .black.opacity(0.18), .black.opacity(0.62)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .mizuBackgroundExtension()
             } else {
                 MizuTheme.heroGradient
-                    .frame(height: 230)
-                    .overlay(alignment: .center) {
-                        VStack(spacing: 8) {
-                            Image(systemName: vm.backend == .aero3d ? "sparkles.rectangle.stack.fill" : vm.osFamily.sfSymbol)
-                                .font(.system(size: 46))
-                                .foregroundStyle(.white.opacity(0.32))
-                            Text(vm.osFamily.label)
-                                .font(.headline)
-                                .foregroundStyle(.white.opacity(0.45))
+                    .frame(height: 270)
+                    .overlay {
+                        Circle()
+                            .fill(MizuTheme.aeroCyan.opacity(0.22))
+                            .frame(width: 240, height: 240)
+                            .blur(radius: 46)
+                            .offset(x: -140, y: -50)
+                    }
+                    .mizuBackgroundExtension()
+            }
+
+            VStack(spacing: 0) {
+                // Top OS identity header floating on glass
+                HStack(alignment: .center, spacing: 14) {
+                    OSIconView(
+                        iconName: vm.effectiveIconName,
+                        fallbackSymbol: vm.osFamily.sfSymbol,
+                        accent: accent,
+                        size: 54,
+                        showGlassBackdrop: true
+                    )
+                    .mizuGlassRoundedRect(cornerRadius: 14, variant: .clear)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(vm.name)
+                                .font(.title2.bold())
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+                            if vm.backend == .aero3d {
+                                Label("Aero 3D Metal", systemImage: "sparkles")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .mizuGlassCapsule(.regular, tint: MizuTheme.aeroCyan.opacity(0.42))
+                            }
+                        }
+                        Text(vm.notes.isEmpty ? "\(vm.osFamily.label) • \(vm.backend.label)" : vm.notes)
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.84))
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(MizuTheme.statusColor(for: state.status))
+                            .frame(width: 8, height: 8)
+                        Text(state.pid != nil ? "\(state.status.label) • PID \(state.pid!)" : state.status.label)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .mizuGlassCapsule(.clear)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 18)
+
+                Spacer()
+
+                // Floating Liquid Glass Control Dock (elements morph inside GlassEffectContainer)
+                MizuGlassContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button {
+                            if isRunning {
+                                model.gracefulShutdownVM(vm.id)
+                            } else {
+                                model.startVM(vm.id)
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: isRunning ? "power" : "play.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text(isRunning ? "Shut Down" : "Start \(vm.osFamily.label)")
+                                    .font(.callout.weight(.semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .mizuGlassCapsule(
+                                .regular,
+                                tint: isRunning ? Color.red.opacity(0.55) : accent.opacity(0.65),
+                                interactive: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        if isRunning {
+                            dockIconButton("stop.fill", help: "Force Stop", tint: .red.opacity(0.35)) {
+                                model.forceStopVM(vm.id)
+                            }
+                            dockIconButton("arrow.counterclockwise", help: "Reset VM") {
+                                model.resetVM(vm.id)
+                            }
+                            dockIconButton("keyboard", help: "Send Ctrl+Alt+Del") {
+                                model.sendCtrlAltDel(vm.id)
+                            }
+                            dockIconButton("camera.fill", help: "Capture Screenshot") {
+                                model.captureScreenshot(vm.id)
+                            }
+                            dockIconButton("clock.arrow.circlepath", help: "Live Snapshots") {
+                                model.snapshotsVMId = vm.id
+                            }
+                        } else {
+                            dockIconButton("slider.horizontal.3", help: "Edit VM Settings") {
+                                model.editingVM = vm
+                            }
                         }
                     }
-            }
-
-            VStack(spacing: 12) {
-                Button {
-                    if isRunning {
-                        model.gracefulShutdownVM(vm.id)
-                    } else {
-                        model.startVM(vm.id)
-                    }
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(.ultraThinMaterial)
-                            .frame(width: 68, height: 68)
-                            .overlay(Circle().strokeBorder(.white.opacity(0.45), lineWidth: 1.5))
-                        Image(systemName: isRunning ? "power" : "play.fill")
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundStyle(.white)
-                            .offset(x: isRunning ? 0 : 2)
-                    }
                 }
-                .buttonStyle(.plain)
-                .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
-
-                Text(isRunning ? "Running in QEMU Window • Click to Shut Down" : "Click to Boot \(vm.name)")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(.black.opacity(0.42), in: Capsule())
+                .padding(.bottom, 18)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(height: 270)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
         )
+        .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+    }
+
+    private func dockIconButton(_ symbol: String, help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .mizuGlassCircle(.regular, tint: tint, interactive: true)
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     private var hardwareGrid: some View {
@@ -267,17 +309,18 @@ struct VMDetailView: View {
             infoTile("Memory & JIT Cache", "\(MizuTheme.formatMB(vm.memoryMB)) RAM • \(vm.useHypervisor ? "Apple HVF" : "\(vm.jitCacheMB) MB TCG JIT")", icon: "memorychip")
             infoTile("Graphics", vm.backend == .aero3d ? "VMVGA 3D (vGPU\(vm.vgpuGeneration), \(vm.vramMB) MB) → Metal" : "\(vm.display.rawValue) (\(vm.vramMB) MB)", icon: "display")
             infoTile("Storage", diskLabel, icon: "internaldrive")
-            infoTile("Audio & Network", "\(vm.audio.rawValue) • \(vm.network.rawValue) (\(vm.clipboardSharing ? "Clipboard ON" : "Clipboard OFF"))", icon: "network")
-            infoTile("CD / DVD Drive", vm.cdromISOPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Empty (Click CD icon to mount)", icon: "opticaldisc")
+            infoTile("Audio & Network", "\(vm.audio.rawValue) • \(vm.network.rawValue) • \(vm.clipboardSharing ? "Clipboard ON" : "Clipboard OFF")", icon: "network")
+            infoTile("CD / DVD Drive", vm.cdromISOPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Empty (Mount via CD menu)", icon: "opticaldisc")
         }
     }
 
     private func infoTile(_ title: String, _ value: String, icon: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 11) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(MizuTheme.waterAccent)
-                .frame(width: 24, height: 24)
+                .foregroundStyle(accent)
+                .frame(width: 28, height: 28)
+                .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.caption)
@@ -288,52 +331,62 @@ struct VMDetailView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(13)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.white.opacity(0.12), lineWidth: 0.75)
+        )
     }
 
     private var mediaAndActionsCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Quick Actions & Disk")
+                Text("Quick Actions & Storage")
                     .font(.headline)
                 Spacer()
-                Button("Edit Settings…") {
-                    model.editingVM = vm
+                Text(URL(fileURLWithPath: vm.diskPath).lastPathComponent)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+
+            MizuGlassContainer(spacing: 8) {
+                HStack(spacing: 10) {
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: vm.diskPath)])
+                    } label: {
+                        Label("Reveal Disk", systemImage: "folder")
+                    }
+                    .mizuGlassButton()
+
+                    Button {
+                        let cmd = model.launchPreview(for: vm)
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(cmd, forType: .string)
+                        model.showToast("Copied QEMU command to clipboard")
+                    } label: {
+                        Label("Copy QEMU Command", systemImage: "doc.on.clipboard")
+                    }
+                    .mizuGlassButton()
+
+                    Button {
+                        model.editingVM = vm
+                    } label: {
+                        Label("Configure Hardware", systemImage: "slider.horizontal.3")
+                    }
+                    .mizuGlassButton()
+
+                    Spacer()
                 }
                 .controlSize(.small)
             }
-
-            HStack(spacing: 10) {
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: vm.diskPath)])
-                } label: {
-                    Label("Reveal Disk in Finder", systemImage: "folder")
-                }
-
-                Button {
-                    let cmd = model.launchPreview(for: vm)
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(cmd, forType: .string)
-                    model.showToast("Copied QEMU command to clipboard")
-                } label: {
-                    Label("Copy QEMU Command", systemImage: "doc.on.clipboard")
-                }
-
-                if isRunning {
-                    Button {
-                        model.resetVM(vm.id)
-                    } label: {
-                        Label("Reset VM", systemImage: "arrow.counterclockwise")
-                    }
-                }
-                Spacer()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
         }
-        .padding(14)
-        .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(15)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(.white.opacity(0.12), lineWidth: 0.75)
+        )
     }
 
     private var cdMenu: some View {
@@ -373,19 +426,26 @@ struct VMDetailView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Copy Logs") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(state.logLines.joined(separator: "\n"), forType: .string)
-                    model.showToast("Copied logs")
+                MizuGlassContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button("Copy Logs") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(state.logLines.joined(separator: "\n"), forType: .string)
+                            model.showToast("Copied logs")
+                        }
+                        .mizuGlassButton()
+                        .controlSize(.small)
+
+                        Button("Clear") {
+                            model.clearLogs(vm.id)
+                        }
+                        .mizuGlassButton()
+                        .controlSize(.small)
+                    }
                 }
-                .controlSize(.small)
-                Button("Clear") {
-                    model.clearLogs(vm.id)
-                }
-                .controlSize(.small)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
 
             Divider()
 
@@ -407,7 +467,7 @@ struct VMDetailView: View {
                             }
                         }
                     }
-                    .padding(12)
+                    .padding(14)
                 }
                 .onChange(of: state.logLines.count) { _, newCount in
                     if newCount > 0 {

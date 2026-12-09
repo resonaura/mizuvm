@@ -164,6 +164,17 @@ public enum VMOSFamily: String, Codable, CaseIterable, Sendable, Identifiable {
         case .other: return "cpu"
         }
     }
+
+    public var defaultIconName: String {
+        switch self {
+        case .windowsVista, .windows7: return "Windows7"
+        case .windowsXP: return "windows-xp"
+        case .windows2000: return "windows"
+        case .windowsME, .windows98, .windows95: return "windows-9x"
+        case .linux: return "linux"
+        case .other: return "msdos"
+        }
+    }
 }
 
 public struct VMExtraDrive: Codable, Equatable, Sendable, Identifiable {
@@ -217,8 +228,16 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
 
     public var sourceUtmPath: String?
     public var utmSuspendedWarning: Bool
+    public var iconName: String?
     public var screenshotPath: String?
     public var createdAt: Date
+
+    public var effectiveIconName: String {
+        if let iconName, !iconName.isEmpty {
+            return iconName
+        }
+        return osFamily.defaultIconName
+    }
 
     public init(
         id: UUID = UUID(),
@@ -253,6 +272,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         extraQemuArgs: String = "",
         sourceUtmPath: String? = nil,
         utmSuspendedWarning: Bool = false,
+        iconName: String? = nil,
         screenshotPath: String? = nil,
         createdAt: Date = Date()
     ) {
@@ -288,6 +308,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         self.extraQemuArgs = extraQemuArgs
         self.sourceUtmPath = sourceUtmPath
         self.utmSuspendedWarning = utmSuspendedWarning
+        self.iconName = iconName
         self.screenshotPath = screenshotPath
         self.createdAt = createdAt
     }

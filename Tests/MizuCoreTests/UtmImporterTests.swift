@@ -46,6 +46,7 @@ final class UtmImporterTests: XCTestCase {
         let imported = try UtmImporter().importBundle(at: bundle)
         XCTAssertEqual(imported.name, "Windows XP Test")
         XCTAssertEqual(imported.osFamily, .windowsXP)
+        XCTAssertEqual(imported.effectiveIconName, "windows-xp")
         XCTAssertEqual(imported.architecture, .x86_64)
         XCTAssertEqual(imported.cpuCores, 2)
         XCTAssertEqual(imported.memoryMB, 1024)

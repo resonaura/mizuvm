@@ -37,12 +37,12 @@ struct NewVMSheet: View {
                     .font(.title3.bold())
                 Spacer()
                 Button("Cancel") { dismiss() }
+                    .mizuGlassButton()
                     .keyboardShortcut(.cancelAction)
                 Button(form.isCreating ? "Creating…" : "Create VM") {
                     createVM()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MizuTheme.waterAccent)
+                .mizuGlassButton(prominent: true, tint: MizuTheme.waterAccent)
                 .disabled(form.isCreating || form.name.trimmingCharacters(in: .whitespaces).isEmpty || (form.diskMode == .useExisting && form.existingDiskPath.isEmpty))
                 .keyboardShortcut(.defaultAction)
             }
@@ -52,18 +52,29 @@ struct NewVMSheet: View {
 
             Form {
                 Section("Preset") {
-                    Picker("Operating System", selection: $form.selectedPresetId) {
-                        ForEach(VMPreset.all) { preset in
-                            Text(preset.title).tag(preset.id)
+                    HStack(spacing: 12) {
+                        OSIconView(
+                            iconName: form.selectedPreset.osFamily.defaultIconName,
+                            fallbackSymbol: form.selectedPreset.osFamily.sfSymbol,
+                            accent: MizuTheme.waterAccent,
+                            size: 44,
+                            showGlassBackdrop: true
+                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            Picker("Operating System", selection: $form.selectedPresetId) {
+                                ForEach(VMPreset.all) { preset in
+                                    Text(preset.title).tag(preset.id)
+                                }
+                            }
+                            .onChange(of: form.selectedPresetId) { _, _ in
+                                form.name = form.selectedPreset.title
+                                form.diskSizeGB = form.selectedPreset.defaultDiskGB
+                            }
+                            Text(form.selectedPreset.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .onChange(of: form.selectedPresetId) { _, _ in
-                        form.name = form.selectedPreset.title
-                        form.diskSizeGB = form.selectedPreset.defaultDiskGB
-                    }
-                    Text(form.selectedPreset.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     TextField("VM Name", text: $form.name)
                 }
 

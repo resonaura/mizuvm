@@ -52,8 +52,7 @@ struct SnapshotsSheet: View {
                 Button("Save Snapshot") {
                     save()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MizuTheme.waterAccent)
+                .mizuGlassButton(prominent: true, tint: MizuTheme.waterAccent)
                 .disabled(ui.busy || socketPath == nil || ui.newTag.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(14)

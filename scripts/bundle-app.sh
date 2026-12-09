@@ -20,6 +20,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/mizuVM"
 chmod +x "$APP/Contents/MacOS/mizuVM"
 
+echo "==> Copying bundled OS icons..."
+mkdir -p "$APP/Contents/Resources/OSIcons"
+cp -f "$ROOT/Sources/MizuApp/Resources/OSIcons/"*.png "$APP/Contents/Resources/OSIcons/"
+if [ -d "$ROOT/.build/release/mizuvm_MizuApp.bundle" ]; then
+  cp -R "$ROOT/.build/release/mizuvm_MizuApp.bundle" "$APP/Contents/Resources/"
+fi
+
 echo "==> Generating macOS AppIcon.icns..."
 ICONSET="$ROOT/build/AppIcon.iconset"
 rm -rf "$ICONSET"

@@ -20,14 +20,14 @@ struct VMSettingsSheet: View {
                     .font(.title3.bold())
                 Spacer()
                 Button("Cancel") { dismiss() }
+                    .mizuGlassButton()
                     .keyboardShortcut(.cancelAction)
                 Button("Save") {
                     model.updateVM(draftBox.value)
                     model.showToast("Saved settings for \(draftBox.value.name)")
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MizuTheme.waterAccent)
+                .mizuGlassButton(prominent: true, tint: MizuTheme.waterAccent)
                 .keyboardShortcut(.defaultAction)
             }
             .padding(16)
@@ -55,31 +55,90 @@ struct VMSettingsSheet: View {
 
     private var generalTab: some View {
         Form {
-            TextField("VM Name", text: $draftBox.value.name)
-            Picker("OS Family", selection: $draftBox.value.osFamily) {
-                ForEach(VMOSFamily.allCases) { fam in
-                    Text(fam.label).tag(fam)
+            Section("Identity & OS Icon") {
+                HStack(spacing: 14) {
+                    OSIconView(
+                        iconName: draft.effectiveIconName,
+                        fallbackSymbol: draft.osFamily.sfSymbol,
+                        accent: MizuTheme.accentColor(for: draft.osFamily, backend: draft.backend),
+                        size: 52,
+                        showGlassBackdrop: true
+                    )
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField("VM Name", text: $draftBox.value.name)
+                        HStack(spacing: 8) {
+                            Menu("All \(OSIconStore.shared.availableIconNames.count) OS Icons") {
+                                ForEach(OSIconStore.shared.availableIconNames, id: \.self) { name in
+                                    Button(name) { draftBox.value.iconName = name }
+                                }
+                            }
+                            .controlSize(.small)
+                            Button("Custom PNG…") {
+                                if let path = FilePicker.pickFile(title: "Choose Custom OS Icon", extensions: ["png", "icns", "jpg"]) {
+                                    draftBox.value.iconName = path
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(OSIconStore.featuredIconNames, id: \.self) { icon in
+                            let selected = draft.effectiveIconName.caseInsensitiveCompare(icon) == .orderedSame
+                            Button {
+                                draftBox.value.iconName = icon
+                            } label: {
+                                OSIconView(
+                                    iconName: icon,
+                                    fallbackSymbol: "desktopcomputer",
+                                    accent: MizuTheme.waterAccent,
+                                    size: 34,
+                                    showGlassBackdrop: true
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(selected ? MizuTheme.waterAccent : .clear, lineWidth: 2)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .help(icon)
+                        }
+                    }
+                    .padding(.vertical, 2)
                 }
             }
-            Picker("Execution Backend", selection: $draftBox.value.backend) {
-                ForEach(VMBackend.allCases) { b in
-                    Text(b.label).tag(b)
+
+            Section("Platform") {
+                Picker("OS Family", selection: $draftBox.value.osFamily) {
+                    ForEach(VMOSFamily.allCases) { fam in
+                        Text(fam.label).tag(fam)
+                    }
                 }
-            }
-            .onChange(of: draftBox.value.backend) { _, newBackend in
-                if newBackend == .aero3d {
-                    draftBox.value.architecture = .x86_64
-                    draftBox.value.machine = .pc
-                    draftBox.value.display = .vmvga
-                } else if draftBox.value.display == .vmvga {
-                    draftBox.value.display = .stdVGA
+                .onChange(of: draftBox.value.osFamily) { _, newFam in
+                    draftBox.value.iconName = newFam.defaultIconName
                 }
-            }
-            TextField("Notes", text: $draftBox.value.notes, axis: .vertical)
-                .lineLimit(3...5)
-            Toggle("Local RTC time (Recommended for Windows)", isOn: $draftBox.value.rtcLocalTime)
-            if draft.utmSuspendedWarning {
-                Toggle("UTM Suspended State Warning (clear once shut down in UTM)", isOn: $draftBox.value.utmSuspendedWarning)
+                Picker("Execution Backend", selection: $draftBox.value.backend) {
+                    ForEach(VMBackend.allCases) { b in
+                        Text(b.label).tag(b)
+                    }
+                }
+                .onChange(of: draftBox.value.backend) { _, newBackend in
+                    if newBackend == .aero3d {
+                        draftBox.value.architecture = .x86_64
+                        draftBox.value.machine = .pc
+                        draftBox.value.display = .vmvga
+                    } else if draftBox.value.display == .vmvga {
+                        draftBox.value.display = .stdVGA
+                    }
+                }
+                TextField("Notes", text: $draftBox.value.notes, axis: .vertical)
+                    .lineLimit(2...4)
+                Toggle("Local RTC time (Recommended for Windows)", isOn: $draftBox.value.rtcLocalTime)
+                if draft.utmSuspendedWarning {
+                    Toggle("UTM Suspended State Warning (clear once shut down in UTM)", isOn: $draftBox.value.utmSuspendedWarning)
+                }
             }
         }
         .formStyle(.grouped)

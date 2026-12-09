@@ -160,6 +160,7 @@ struct MizuSelfTestRunner {
         let imported = try UtmImporter().importBundle(at: bundle)
         try assertEq(imported.name, "Windows XP Test")
         try assertEq(imported.osFamily, .windowsXP)
+        try assertEq(imported.effectiveIconName, "windows-xp")
         try assertEq(imported.display, .stdVGA)
         try assertEq(imported.extraDrives.count, 1)
         try assertTrue(imported.utmSuspendedWarning, "expected suspended warning")

@@ -192,6 +192,16 @@ public struct UtmImporter: Sendable {
             notes += " • WARNING: VM has a saved state in UTM. Shut it down cleanly in UTM before launching here."
         }
 
+        let utmIcon = info["Icon"] as? String
+        let isCustomIcon = (info["IconCustom"] as? Bool) ?? false
+        let resolvedIconName: String? = {
+            if isCustomIcon, let utmIcon, !utmIcon.isEmpty {
+                let candidate = "\(dataDir)/\(utmIcon)"
+                if fm.fileExists(atPath: candidate) { return candidate }
+            }
+            return (utmIcon?.isEmpty == false) ? utmIcon : osFamily.defaultIconName
+        }()
+
         return VMConfig(
             name: vmName,
             notes: notes,
@@ -221,6 +231,7 @@ public struct UtmImporter: Sendable {
             rtcLocalTime: rtcLocal,
             sourceUtmPath: bundlePath,
             utmSuspendedWarning: isSuspended,
+            iconName: resolvedIconName,
             screenshotPath: screenshotPath
         )
     }

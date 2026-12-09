@@ -19,7 +19,10 @@ let package = Package(
         .executableTarget(
             name: "MizuApp",
             dependencies: ["MizuCore"],
-            path: "Sources/MizuApp"
+            path: "Sources/MizuApp",
+            resources: [
+                .copy("Resources/OSIcons")
+            ]
         ),
         .executableTarget(
             name: "MizuSelfTest",

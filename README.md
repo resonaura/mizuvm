@@ -4,6 +4,8 @@ Native macOS SwiftUI virtual machine manager for **Apple Silicon** built around 
 
 ## Features
 
+- **Native macOS Liquid Glass UI (macOS 26+):** Built with SwiftUI's native `.glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)` / `.glassProminent`, and `.backgroundExtensionEffect()` (with automatic material fallbacks on macOS 14–15).
+- **70 Bundled OS Icons + Custom Icon Picker:** Authentic icons for Windows 95/98/ME, XP, Vista/7, 11, MS-DOS, Ubuntu, Debian, Arch, Fedora, Alpine, NixOS, FreeBSD, macOS, Haiku, AmigaOS, and more (derived from UTM under Apache-2.0 — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - **Aero 3D Metal Backend (`VMVGA + DXVK + MoltenVK`):** Auto-detects [`aero-on-apple-silicon`](https://github.com/The-Sequence/aero-on-apple-silicon) patched QEMU 9.2.2 + DXVK/MoltenVK libraries and launches Windows Vista / 7 with full Aero Glass, WDDM 3D acceleration, DirectX 9.0c, dynamic window resizing, and SPICE clipboard sharing.
 - **Standard QEMU Backend (`Cocoa`):** Runs Windows 95, 98, ME, XP (`i386` / `x86_64` TCG with tunable MTTCG & JIT cache) and ARM64 Linux (`HVF`) using Homebrew QEMU.
 - **Native UTM `.utm` Importer:** Imports existing UTM bundles (`config.plist`, disks, secondary drives, floppies, ISOs, screenshots), supports zero-copy APFS disk cloning (`cp -c`), and guards against launching UTM VMs that still have an active suspended state (`SuspendIdentifier`).

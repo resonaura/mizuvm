@@ -24,8 +24,9 @@ struct SidebarView: View {
             }
             .listStyle(.sidebar)
 
-            Divider()
-            runtimeStatusBar
+            runtimeStatusPill
+                .padding(.horizontal, 10)
+                .padding(.vertical, 10)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -95,13 +96,21 @@ struct SidebarView: View {
         let accent = MizuTheme.accentColor(for: vm.osFamily, backend: vm.backend)
 
         return HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(accent.opacity(0.18))
-                    .frame(width: 34, height: 34)
-                Image(systemName: vm.osFamily.sfSymbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(accent)
+            ZStack(alignment: .bottomTrailing) {
+                OSIconView(
+                    iconName: vm.effectiveIconName,
+                    fallbackSymbol: vm.osFamily.sfSymbol,
+                    accent: accent,
+                    size: 36,
+                    showGlassBackdrop: true
+                )
+                if state.status == .running || state.status == .starting {
+                    Circle()
+                        .fill(MizuTheme.statusColor(for: state.status))
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
+                        .offset(x: 2, y: 2)
+                }
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -112,17 +121,17 @@ struct SidebarView: View {
                     if vm.backend == .aero3d {
                         Text("3D")
                             .font(.caption2.bold())
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(MizuTheme.aeroCyan.opacity(0.22), in: Capsule())
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .mizuGlassCapsule(.regular, tint: MizuTheme.aeroCyan.opacity(0.32))
                             .foregroundStyle(MizuTheme.aeroCyan)
                     }
                 }
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(MizuTheme.statusColor(for: state.status))
-                        .frame(width: 7, height: 7)
+                HStack(spacing: 5) {
                     if vm.utmSuspendedWarning {
+                        Image(systemName: "pause.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
                         Text("Suspended in UTM")
                             .font(.caption)
                             .foregroundStyle(.orange)
@@ -145,16 +154,16 @@ struct SidebarView: View {
                     }
                 } label: {
                     Image(systemName: state.status == .running ? "stop.fill" : "play.fill")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(state.status == .running ? .red : MizuTheme.waterAccent)
-                        .frame(width: 22, height: 22)
-                        .background(.quaternary.opacity(0.7), in: Circle())
+                        .frame(width: 24, height: 24)
+                        .mizuGlassCircle(.regular, interactive: true)
                 }
                 .buttonStyle(.plain)
                 .help(state.status == .running ? "ACPI Shut Down" : "Start VM")
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder
@@ -178,17 +187,20 @@ struct SidebarView: View {
         }
     }
 
-    private var runtimeStatusBar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+    private var runtimeStatusPill: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 7) {
                 Circle()
                     .fill(model.aeroRuntime != nil ? Color.green : Color.orange)
                     .frame(width: 7, height: 7)
-                Text(model.aeroRuntime != nil ? "Aero 3D Metal Ready" : "Aero 3D Runtime Missing")
-                    .font(.caption2.weight(.medium))
+                Text(model.aeroRuntime != nil ? "Aero 3D Metal Ready" : "Aero 3D Missing")
+                    .font(.caption2.weight(.semibold))
                 Spacer()
+                Image(systemName: "sparkles")
+                    .font(.caption2)
+                    .foregroundStyle(MizuTheme.aeroCyan)
             }
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Circle()
                     .fill((model.qemuX86Available || model.qemuI386Available) ? Color.green : Color.orange)
                     .frame(width: 7, height: 7)
@@ -197,8 +209,8 @@ struct SidebarView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(.bar)
+        .mizuGlassRoundedRect(cornerRadius: 12, variant: .regular)
     }
 }
