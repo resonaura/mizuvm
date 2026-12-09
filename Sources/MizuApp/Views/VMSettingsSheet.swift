@@ -1,0 +1,293 @@
+import MizuCore
+import SwiftUI
+
+struct VMSettingsSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    @StateObject private var draftBox: StateBox<VMConfig>
+
+    init(config: VMConfig) {
+        _draftBox = StateObject(wrappedValue: StateBox(config))
+    }
+
+    private var draft: VMConfig { draftBox.value }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Settings — \(draft.name)")
+                    .font(.title3.bold())
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    model.updateVM(draftBox.value)
+                    model.showToast("Saved settings for \(draftBox.value.name)")
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MizuTheme.waterAccent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+
+            Divider()
+
+            TabView {
+                generalTab
+                    .tabItem { Label("General", systemImage: "info.circle") }
+                systemTab
+                    .tabItem { Label("System", systemImage: "cpu") }
+                displayTab
+                    .tabItem { Label("Display & 3D", systemImage: "sparkles") }
+                drivesTab
+                    .tabItem { Label("Drives", systemImage: "internaldrive") }
+                devicesTab
+                    .tabItem { Label("Audio & Net", systemImage: "network") }
+                advancedTab
+                    .tabItem { Label("QEMU Command", systemImage: "terminal") }
+            }
+            .padding(16)
+        }
+        .frame(width: 680, height: 520)
+    }
+
+    private var generalTab: some View {
+        Form {
+            TextField("VM Name", text: $draftBox.value.name)
+            Picker("OS Family", selection: $draftBox.value.osFamily) {
+                ForEach(VMOSFamily.allCases) { fam in
+                    Text(fam.label).tag(fam)
+                }
+            }
+            Picker("Execution Backend", selection: $draftBox.value.backend) {
+                ForEach(VMBackend.allCases) { b in
+                    Text(b.label).tag(b)
+                }
+            }
+            .onChange(of: draftBox.value.backend) { _, newBackend in
+                if newBackend == .aero3d {
+                    draftBox.value.architecture = .x86_64
+                    draftBox.value.machine = .pc
+                    draftBox.value.display = .vmvga
+                } else if draftBox.value.display == .vmvga {
+                    draftBox.value.display = .stdVGA
+                }
+            }
+            TextField("Notes", text: $draftBox.value.notes, axis: .vertical)
+                .lineLimit(3...5)
+            Toggle("Local RTC time (Recommended for Windows)", isOn: $draftBox.value.rtcLocalTime)
+            if draft.utmSuspendedWarning {
+                Toggle("UTM Suspended State Warning (clear once shut down in UTM)", isOn: $draftBox.value.utmSuspendedWarning)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var systemTab: some View {
+        let hostMem = RuntimeLocator.hostMemoryMB()
+        return Form {
+            Picker("Architecture", selection: $draftBox.value.architecture) {
+                ForEach(VMArchitecture.allCases) { arch in
+                    Text(arch.label).tag(arch)
+                }
+            }
+            Picker("Machine Type", selection: $draftBox.value.machine) {
+                ForEach(VMMachine.allCases) { m in
+                    Text(m.label).tag(m)
+                }
+            }
+            TextField("CPU Model (e.g. Skylake-Client, qemu64, pentium, host)", text: $draftBox.value.cpuModel)
+
+            Stepper("CPU Cores: \(draft.cpuCores)", value: $draftBox.value.cpuCores, in: 1...max(1, RuntimeLocator.hostCoreCount()))
+            Toggle("Force Multicore TCG (MTTCG — NT/XP/Vista/7)", isOn: $draftBox.value.forceMulticore)
+            if draft.architecture == .aarch64 {
+                Toggle("Apple Hypervisor (HVF)", isOn: $draftBox.value.useHypervisor)
+            }
+
+            Section("Memory (Host: \(MizuTheme.formatMB(hostMem)))") {
+                HStack {
+                    Slider(
+                        value: Binding(
+                            get: { Double(draftBox.value.memoryMB) },
+                            set: { draftBox.value.memoryMB = Int($0) }
+                        ),
+                        in: 128...Double(min(6144, max(1024, hostMem - 2048))),
+                        step: 128
+                    )
+                    Text(MizuTheme.formatMB(draft.memoryMB))
+                        .monospacedDigit()
+                        .frame(width: 72, alignment: .trailing)
+                }
+                HStack {
+                    Text("TCG JIT Cache")
+                    Slider(
+                        value: Binding(
+                            get: { Double(draftBox.value.jitCacheMB) },
+                            set: { draftBox.value.jitCacheMB = Int($0) }
+                        ),
+                        in: 64...1024,
+                        step: 64
+                    )
+                    Text("\(draft.jitCacheMB) MB")
+                        .monospacedDigit()
+                        .frame(width: 72, alignment: .trailing)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var displayTab: some View {
+        Form {
+            Picker("Display Adapter", selection: $draftBox.value.display) {
+                ForEach(VMDisplayHardware.allCases) { gpu in
+                    Text(gpu.label).tag(gpu)
+                }
+            }
+            .onChange(of: draftBox.value.display) { _, newGpu in
+                if newGpu == .vmvga {
+                    draftBox.value.backend = .aero3d
+                }
+            }
+
+            HStack {
+                Text("Video RAM (VRAM)")
+                Slider(
+                    value: Binding(
+                        get: { Double(draftBox.value.vramMB) },
+                        set: { draftBox.value.vramMB = Int($0) }
+                    ),
+                    in: 16...512,
+                    step: 16
+                )
+                Text("\(draft.vramMB) MB")
+                    .monospacedDigit()
+                    .frame(width: 68, alignment: .trailing)
+            }
+
+            if draft.backend == .aero3d {
+                Stepper("SVGA3D vGPU Generation: \(draft.vgpuGeneration)", value: $draftBox.value.vgpuGeneration, in: 8...10)
+                Toggle("Dynamic Window Auto-Resize (VMVGA_DYNAMIC_RES)", isOn: $draftBox.value.dynamicResolution)
+                Text("Aero 3D routes guest Direct3D 9 / WDDM through DXVK + MoltenVK onto Apple Metal via SDL.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var drivesTab: some View {
+        Form {
+            Section("Primary Disk") {
+                HStack {
+                    TextField("Disk Path (.qcow2 / .img)", text: $draftBox.value.diskPath)
+                    Button("Browse…") {
+                        if let path = FilePicker.pickFile(title: "Select Disk Image", extensions: ["qcow2", "img", "raw"]) {
+                            draftBox.value.diskPath = path
+                        }
+                    }
+                }
+                Picker("Disk Controller", selection: $draftBox.value.diskBus) {
+                    ForEach(VMDiskBus.allCases) { bus in
+                        Text(bus.label).tag(bus)
+                    }
+                }
+            }
+
+            Section("CD / DVD Drive") {
+                HStack {
+                    TextField(
+                        "ISO Path (optional)",
+                        text: Binding(
+                            get: { draftBox.value.cdromISOPath ?? "" },
+                            set: { draftBox.value.cdromISOPath = $0.isEmpty ? nil : $0 }
+                        )
+                    )
+                    Button("Browse…") {
+                        if let path = FilePicker.pickFile(title: "Select ISO Image", extensions: ["iso"]) {
+                            draftBox.value.cdromISOPath = path
+                        }
+                    }
+                    if draft.cdromISOPath != nil {
+                        Button("Eject") { draftBox.value.cdromISOPath = nil }
+                    }
+                }
+                Toggle("Boot from CD-ROM first (for OS installation)", isOn: $draftBox.value.bootFromCD)
+            }
+
+            Section("Extra Disks (\(draft.extraDrives.count))") {
+                ForEach(draft.extraDrives) { extra in
+                    HStack {
+                        Text(URL(fileURLWithPath: extra.path).lastPathComponent)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(extra.bus.rawValue.uppercased())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button(role: .destructive) {
+                            draftBox.value.extraDrives.removeAll { $0.id == extra.id }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Button {
+                    if let path = FilePicker.pickFile(title: "Add Secondary Disk", extensions: ["qcow2", "img", "raw"]) {
+                        draftBox.value.extraDrives.append(VMExtraDrive(path: path, bus: .ide, readOnly: false))
+                    }
+                } label: {
+                    Label("Add Secondary Disk…", systemImage: "plus")
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var devicesTab: some View {
+        Form {
+            Picker("Audio Hardware", selection: $draftBox.value.audio) {
+                ForEach(VMAudioHardware.allCases) { a in
+                    Text(a.label).tag(a)
+                }
+            }
+            Picker("Network Adapter", selection: $draftBox.value.network) {
+                ForEach(VMNetworkHardware.allCases) { n in
+                    Text(n.label).tag(n)
+                }
+            }
+            HStack {
+                TextField("MAC Address", text: $draftBox.value.macAddress)
+                Button("Randomize") {
+                    draftBox.value.macAddress = VMConfig.randomMacAddress()
+                }
+            }
+            Toggle("USB Tablet (Seamless Mouse Pointer)", isOn: $draftBox.value.usbTablet)
+            Toggle("SPICE Clipboard Sharing (virtio-serial + vdagent)", isOn: $draftBox.value.clipboardSharing)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var advancedTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Additional QEMU Arguments")
+                .font(.headline)
+            TextField("e.g. -snapshot -d guest_errors", text: $draftBox.value.extraQemuArgs)
+                .textFieldStyle(.roundedBorder)
+
+            Text("Effective QEMU Command Preview")
+                .font(.headline)
+            ScrollView {
+                Text(model.launchPreview(for: draft))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 1))
+        }
+    }
+}

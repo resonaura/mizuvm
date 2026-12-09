@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+echo "==> Building mizuVM (release)..."
+swift build -c release
+
+BIN="$ROOT/.build/release/mizuVM"
+if [ ! -x "$BIN" ]; then
+  echo "ERROR: Release binary not found at $BIN" >&2
+  exit 1
+fi
+
+APP="$ROOT/build/mizuVM.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+cp "$BIN" "$APP/Contents/MacOS/mizuVM"
+chmod +x "$APP/Contents/MacOS/mizuVM"
+
+echo "==> Generating macOS AppIcon.icns..."
+ICONSET="$ROOT/build/AppIcon.iconset"
+rm -rf "$ICONSET"
+swift "$ROOT/scripts/make-icon.swift" "$ICONSET"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET"
+
+cat > "$APP/Contents/Info.plist" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>mizuVM</string>
+    <key>CFBundleExecutable</key>
+    <string>mizuVM</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>dev.resonaura.mizuvm</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>mizuVM</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.developer-tools</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+</dict>
+</plist>
+EOF
+
+echo "==> Ad-hoc codesigning mizuVM.app..."
+codesign --force --deep --sign - "$APP"
+
+echo "==> Built: $APP"
+ls -lh "$APP/Contents/MacOS/mizuVM" "$APP/Contents/Resources/AppIcon.icns"

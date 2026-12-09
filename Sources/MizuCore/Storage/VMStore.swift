@@ -1,0 +1,186 @@
+import Foundation
+
+public struct VMDiskStats: Equatable, Sendable {
+    public let physicalBytes: Int64
+    public let virtualBytes: Int64
+
+    public init(physicalBytes: Int64, virtualBytes: Int64) {
+        self.physicalBytes = physicalBytes
+        self.virtualBytes = virtualBytes
+    }
+}
+
+public final class VMStore: Sendable {
+    public let appSupportDir: String
+    public let vmsFilePath: String
+    public let disksDir: String
+    public let logsDir: String
+    public let screenshotsDir: String
+    public let pipelineCacheDir: String
+
+    public init(baseDir: String? = nil) {
+        let root: String
+        if let baseDir {
+            root = baseDir
+        } else {
+            let fm = FileManager.default
+            let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.path
+                ?? "\(fm.homeDirectoryForCurrentUser.path)/Library/Application Support"
+            root = "\(appSupport)/mizuVM"
+        }
+        self.appSupportDir = root
+        self.vmsFilePath = "\(root)/vms.json"
+        self.disksDir = "\(root)/disks"
+        self.logsDir = "\(root)/logs"
+        self.screenshotsDir = "\(root)/screenshots"
+        self.pipelineCacheDir = "\(root)/pipelines"
+
+        let fm = FileManager.default
+        for dir in [root, disksDir, logsDir, screenshotsDir, pipelineCacheDir] {
+            try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        }
+    }
+
+    public func loadVMs() -> [VMConfig] {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: vmsFilePath)) else {
+            return []
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([VMConfig].self, from: data)) ?? []
+    }
+
+    public func saveVMs(_ vms: [VMConfig]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(vms)
+        let tmp = "\(vmsFilePath).tmp"
+        try data.write(to: URL(fileURLWithPath: tmp), options: .atomic)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: vmsFilePath) {
+            _ = try fm.replaceItemAt(URL(fileURLWithPath: vmsFilePath), withItemAt: URL(fileURLWithPath: tmp))
+        } else {
+            try fm.moveItem(atPath: tmp, toPath: vmsFilePath)
+        }
+    }
+
+    public func qmpSocketPath(for vmId: UUID) -> String {
+        // macOS sun_path is capped at 104 bytes; keep path short in /tmp
+        let shortId = String(vmId.uuidString.prefix(12)).lowercased()
+        return "/tmp/mizuvm-\(shortId).sock"
+    }
+
+    public func screenshotPath(for vmId: UUID) -> String {
+        "\(screenshotsDir)/\(vmId.uuidString.lowercased()).png"
+    }
+
+    public func createQcow2Disk(named name: String, sizeGB: Int, locator: RuntimeLocator = .shared) throws -> String {
+        guard let qemuImg = locator.locateQemuImg() else {
+            throw NSError(domain: "mizuVM", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "qemu-img was not found. Install QEMU via Homebrew (`brew install qemu`)."
+            ])
+        }
+        let slug = UtmImporter.slug(name)
+        var path = "\(disksDir)/\(slug).qcow2"
+        if FileManager.default.fileExists(atPath: path) {
+            path = "\(disksDir)/\(slug)-\(Int(Date().timeIntervalSince1970)).qcow2"
+        }
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: qemuImg)
+        proc.arguments = ["create", "-f", "qcow2", path, "\(max(1, sizeGB))G"]
+        let errPipe = Pipe()
+        proc.standardError = errPipe
+        try proc.run()
+        proc.waitUntilExit()
+        if proc.terminationStatus != 0 {
+            let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "qemu-img failed"
+            throw NSError(domain: "mizuVM", code: Int(proc.terminationStatus), userInfo: [NSLocalizedDescriptionKey: errText])
+        }
+        return path
+    }
+
+    public func diskStats(at path: String, locator: RuntimeLocator = .shared) -> VMDiskStats? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: path) else { return nil }
+        let attrs = try? fm.attributesOfItem(atPath: path)
+        let phys = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        var virt: Int64 = phys
+
+        if let qemuImg = locator.locateQemuImg() {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: qemuImg)
+            proc.arguments = ["info", "--output=json", path]
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            proc.standardError = FileHandle.nullDevice
+            if (try? proc.run()) != nil {
+                proc.waitUntilExit()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let v = json["virtual-size"] as? Int64 {
+                    virt = v
+                }
+            }
+        }
+        return VMDiskStats(physicalBytes: phys, virtualBytes: virt)
+    }
+
+    public func discoverInitialVMs(locator: RuntimeLocator = .shared) -> [VMConfig] {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.path
+        var found: [VMConfig] = []
+
+        // 1. Discover Aero 3D Vista/Win7 disks inside aero-on-apple-silicon/vms/
+        if let aero = locator.locateAeroRuntime() {
+            let vmsDir = "\(aero.rootDir)/vms"
+            if let items = try? fm.contentsOfDirectory(atPath: vmsDir) {
+                for item in items.sorted() where item.lowercased().hasSuffix(".qcow2") {
+                    let diskPath = "\(vmsDir)/\(item)"
+                    let lower = item.lowercased()
+                    let isWin7 = lower.contains("win7") || lower.contains("windows7")
+                    let presetId = isWin7 ? "win7-aero" : "vista-aero"
+                    if let preset = VMPreset.all.first(where: { $0.id == presetId }) {
+                        let name = isWin7 ? "Windows 7 (Aero 3D)" : "Windows Vista (Aero + DX9)"
+                        var cfg = preset.makeConfig(name, diskPath, aero.guestToolsISO)
+                        let utmVistaShot = "\(home)/Downloads/Windows Vista.utm/screenshot.png"
+                        if !isWin7 && fm.fileExists(atPath: utmVistaShot) {
+                            cfg.screenshotPath = utmVistaShot
+                        }
+                        found.append(cfg)
+                    }
+                }
+            }
+        }
+
+        // 2. Discover existing .utm bundles in ~/Downloads
+        let downloads = "\(home)/Downloads"
+        let importer = UtmImporter()
+        if let items = try? fm.contentsOfDirectory(atPath: downloads) {
+            for item in items.sorted() where item.lowercased().hasSuffix(".utm") {
+                let bundle = "\(downloads)/\(item)"
+                if let cfg = try? importer.importBundle(at: bundle) {
+                    found.append(cfg)
+                }
+            }
+        }
+        return found
+    }
+
+    public static func convertPPMToPNG(ppmPath: String, pngPath: String) throws {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/sips")
+        proc.arguments = ["-s", "format", "png", ppmPath, "--out", pngPath]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try proc.run()
+        proc.waitUntilExit()
+        try? FileManager.default.removeItem(atPath: ppmPath)
+        guard proc.terminationStatus == 0 else {
+            throw NSError(domain: "mizuVM", code: Int(proc.terminationStatus), userInfo: [
+                NSLocalizedDescriptionKey: "Failed converting QEMU screenshot PPM to PNG"
+            ])
+        }
+    }
+}

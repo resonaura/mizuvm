@@ -1,0 +1,11 @@
+.build/
+.swiftpm/
+build/
+*.xcodeproj/
+*.xcworkspace/
+.DS_Store
+*.qcow2
+*.iso
+*.img
+*.log
+*.sock

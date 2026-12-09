@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU for arg builder checks
+        run: brew install qemu
+      - name: Run unit tests (XCTest)
+        run: swift test
+      - name: Run self-tests
+        run: swift run MizuSelfTest
+      - name: Build release mizuVM.app bundle
+        run: ./scripts/bundle-app.sh
+      - name: Upload mizuVM.app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizuVM-macos-arm64
+          path: build/mizuVM.app

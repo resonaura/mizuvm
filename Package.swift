@@ -1,0 +1,35 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "mizuvm",
+    platforms: [
+        .macOS(.v14)
+    ],
+    products: [
+        .library(name: "MizuCore", targets: ["MizuCore"]),
+        .executable(name: "mizuVM", targets: ["MizuApp"]),
+        .executable(name: "MizuSelfTest", targets: ["MizuSelfTest"]),
+    ],
+    targets: [
+        .target(
+            name: "MizuCore",
+            path: "Sources/MizuCore"
+        ),
+        .executableTarget(
+            name: "MizuApp",
+            dependencies: ["MizuCore"],
+            path: "Sources/MizuApp"
+        ),
+        .executableTarget(
+            name: "MizuSelfTest",
+            dependencies: ["MizuCore"],
+            path: "Sources/MizuSelfTest"
+        ),
+        .testTarget(
+            name: "MizuCoreTests",
+            dependencies: ["MizuCore"],
+            path: "Tests/MizuCoreTests"
+        ),
+    ]
+)

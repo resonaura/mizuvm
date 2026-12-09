@@ -1,0 +1,86 @@
+import Foundation
+import XCTest
+@testable import MizuCore
+
+final class QemuArgBuilderTests: XCTestCase {
+    func testWin95Args() throws {
+        let preset = try XCTUnwrap(VMPreset.all.first { $0.id == "win95" })
+        let config = preset.makeConfig("Windows 95", "/tmp/win95.qcow2", "/tmp/drv.iso")
+        let builder = QemuArgBuilder()
+        let spec = try builder.build(
+            config: config,
+            qmpSocketPath: "/tmp/test-w95.sock",
+            logsDir: "/tmp/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false
+        )
+
+        XCTAssertTrue(spec.executablePath.hasSuffix("qemu-system-i386"))
+        XCTAssertTrue(spec.arguments.contains("pentium"))
+        XCTAssertTrue(spec.arguments.contains("tcg,tb-size=256"))
+        XCTAssertTrue(spec.arguments.contains("cirrus-vga"))
+        XCTAssertTrue(spec.arguments.contains("sb16,audiodev=snd0"))
+        XCTAssertTrue(spec.arguments.contains { $0.contains("pcnet,netdev=net0") })
+        XCTAssertTrue(spec.arguments.contains("if=none,id=cd0,media=cdrom,readonly=on,file=/tmp/drv.iso"))
+        XCTAssertTrue(spec.arguments.contains("unix:/tmp/test-w95.sock,server=on,wait=off"))
+    }
+
+    func testXpExtraDriveArgs() throws {
+        let preset = try XCTUnwrap(VMPreset.all.first { $0.id == "winxp" })
+        var config = preset.makeConfig("Windows XP", "/tmp/xp.qcow2", nil)
+        config.extraDrives = [VMExtraDrive(path: "/tmp/data.qcow2", bus: .ide, readOnly: false)]
+        let builder = QemuArgBuilder()
+        let spec = try builder.build(
+            config: config,
+            qmpSocketPath: "/tmp/test-xp.sock",
+            logsDir: "/tmp/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false
+        )
+
+        XCTAssertTrue(spec.arguments.contains("tcg,thread=multi,tb-size=256"))
+        XCTAssertTrue(spec.arguments.contains("file=/tmp/xp.qcow2,format=qcow2,if=ide,index=0"))
+        XCTAssertTrue(spec.arguments.contains("file=/tmp/data.qcow2,format=qcow2,if=ide,index=1"))
+        XCTAssertTrue(spec.arguments.contains("ide-cd,drive=cd0,id=cdrom,bus=ide.1,unit=0"))
+        XCTAssertTrue(spec.arguments.contains("qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"))
+    }
+
+    func testVistaAeroArgs() throws {
+        let fm = FileManager.default
+        let fakeRoot = "/tmp/mizuvm-fake-aero-\(UUID().uuidString)"
+        let binDir = "\(fakeRoot)/runtime/bin"
+        let libDir = "\(fakeRoot)/runtime/lib"
+        try fm.createDirectory(atPath: binDir, withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: libDir, withIntermediateDirectories: true)
+        let fakeQemu = "\(binDir)/qemu-system-x86_64"
+        fm.createFile(atPath: fakeQemu, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        defer { try? fm.removeItem(atPath: fakeRoot) }
+
+        let preset = try XCTUnwrap(VMPreset.all.first { $0.id == "vista-aero" })
+        let config = preset.makeConfig("Vista Aero", "/tmp/vista.qcow2", "/tmp/guest-tools.iso")
+        let builder = QemuArgBuilder()
+        let spec = try builder.build(
+            config: config,
+            qmpSocketPath: "/tmp/test-vista.sock",
+            logsDir: "/tmp/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false,
+            customAeroRoot: fakeRoot
+        )
+
+        XCTAssertEqual(spec.executablePath, fakeQemu)
+        XCTAssertTrue(spec.arguments.contains("pc,vmport=on,hpet=on"))
+        XCTAssertTrue(spec.arguments.contains("sdl,window-close=off"))
+        XCTAssertTrue(spec.arguments.contains("vmvga,vgpu=9,debug=off,vgamem_mb=256"))
+        XCTAssertTrue(spec.arguments.contains("type=1,manufacturer=VMware,product=VMware Virtual Platform"))
+        XCTAssertEqual(spec.environment["VMVGA_LIBDIR"], libDir)
+        XCTAssertEqual(spec.environment["SDL_RENDER_DRIVER"], "opengl")
+        XCTAssertEqual(spec.environment["DXVK_MVK_COMPLETION_FENCE"], "1")
+        XCTAssertEqual(spec.environment["VMVGA_ARTIFACT_FULL_REPLAY"], "1")
+    }
+
+    func testShellArgSplitter() {
+        let parts = QemuArgBuilder.splitShellArgs(#"-snapshot -smbios "type=1,product=Test PC" -name 'My VM'"#)
+        XCTAssertEqual(parts, ["-snapshot", "-smbios", "type=1,product=Test PC", "-name", "My VM"])
+    }
+}
