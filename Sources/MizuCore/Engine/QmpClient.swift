@@ -58,6 +58,11 @@ public struct QmpClient: Sendable {
         _ = try execute(command: "system_powerdown")
     }
 
+    public func isReachable() -> Bool {
+        guard FileManager.default.fileExists(atPath: socketPath) else { return false }
+        return (try? execute(command: "query-status")) != nil
+    }
+
     public func reset() throws {
         _ = try execute(command: "system_reset")
     }

@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import MizuCore
 import SwiftUI
@@ -134,5 +135,164 @@ extension AppModel {
             n += 1
         }
         return "\(base) Copy \(n)"
+    }
+
+    // MARK: - QMP & Guest Controls
+
+    func gracefulShutdownVM(_ id: UUID) {
+        guard let sock = runtimeState(for: id).qmpSocketPath else {
+            forceStopVM(id)
+            return
+        }
+        var s = runtimeState(for: id)
+        s.status = .stopping
+        s.logLines.append("==> Sending ACPI shutdown via QMP")
+        runtimeStates[id] = s
+        Task.detached {
+            do {
+                try QmpClient(socketPath: sock).powerdown()
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.errorMessage = "ACPI shutdown failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func resetVM(_ id: UUID) {
+        guard let sock = runtimeState(for: id).qmpSocketPath else { return }
+        Task.detached {
+            do {
+                try QmpClient(socketPath: sock).reset()
+                await MainActor.run { [weak self] in
+                    self?.showToast("Sent reset signal")
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.errorMessage = "Reset failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func forceStopVM(_ id: UUID) {
+        Task {
+            await runner.forceStop(id)
+        }
+    }
+
+    func sendCtrlAltDel(_ id: UUID) {
+        guard let sock = runtimeState(for: id).qmpSocketPath else { return }
+        Task.detached {
+            do {
+                try QmpClient(socketPath: sock).sendCtrlAltDel()
+                await MainActor.run { [weak self] in
+                    self?.showToast("Sent Ctrl+Alt+Del")
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.errorMessage = "Ctrl+Alt+Del failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func changeCD(vmId: UUID, isoPath: String?) {
+        guard var config = vms.first(where: { $0.id == vmId }) else { return }
+        config.cdromISOPath = isoPath
+        updateVM(config)
+
+        guard runtimeState(for: vmId).status == .running,
+              let sock = runtimeState(for: vmId).qmpSocketPath else {
+            let label = isoPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Ejected"
+            showToast("CD set to \(label)")
+            return
+        }
+
+        Task.detached {
+            do {
+                try QmpClient(socketPath: sock).changeCD(isoPath: isoPath)
+                let label = isoPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Ejected"
+                await MainActor.run { [weak self] in
+                    self?.showToast("Hot-swapped CD: \(label)")
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.errorMessage = "Live CD swap failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func captureScreenshot(_ id: UUID) {
+        guard let sock = runtimeState(for: id).qmpSocketPath else { return }
+        let ppm = "/tmp/mizuvm-shot-\(id.uuidString.prefix(8)).ppm"
+        let png = store.screenshotPath(for: id)
+        Task.detached {
+            do {
+                try QmpClient(socketPath: sock).screendump(toPPMPath: ppm)
+                try VMStore.convertPPMToPNG(ppmPath: ppm, pngPath: png)
+                await MainActor.run { [weak self] in
+                    guard let self, var vm = self.vms.first(where: { $0.id == id }) else { return }
+                    vm.screenshotPath = png
+                    self.updateVM(vm)
+                    self.showToast("Screenshot captured")
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.errorMessage = "Screenshot failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    /// Scans running `qemu-system-*` processes and automatically re-attaches to any VM
+    /// that survived an earlier app exit or crash with a live QMP or VNC socket.
+    func reattachRunningVMs() {
+        let candidates = vms.filter { runtimeState(for: $0.id).status == .stopped }
+        guard !candidates.isEmpty else { return }
+        let storeRef = store
+        let runnerRef = runner!
+
+        Task.detached {
+            for vm in candidates {
+                let qmp = storeRef.qmpSocketPath(for: vm.id)
+                let vnc = storeRef.vncSocketPath(for: vm.id)
+                if let match = ProcessRunner.findRunningQemu(
+                    diskPath: vm.diskPath,
+                    qmpSocketPath: qmp,
+                    vncSocketPath: vnc
+                ), match.hasLiveControl {
+                    await runnerRef.attachExternal(vmId: vm.id, match: match)
+                }
+            }
+        }
+    }
+
+    /// Stops a stuck/socketless orphaned QEMU process holding the VM disk and launches fresh.
+    func stopOrphanedAndRestart(vmId: UUID, pid: Int32) {
+        orphanedRecovery = nil
+        guard let config = vms.first(where: { $0.id == vmId }) else { return }
+        showToast("Stopping previous \(config.name) process (PID \(pid))…")
+        let qmp = store.qmpSocketPath(for: vmId)
+        let vnc = config.displayMode == .nativeWindow ? store.vncSocketPath(for: vmId) : nil
+
+        Task.detached { [weak self] in
+            if Darwin.kill(pid, 0) == 0 {
+                _ = Darwin.kill(pid, SIGTERM)
+                for _ in 0..<25 {
+                    if Darwin.kill(pid, 0) != 0 { break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                if Darwin.kill(pid, 0) == 0 {
+                    _ = Darwin.kill(pid, SIGKILL)
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.launchFreshVM(config: config, qmp: qmp, vnc: vnc)
+            }
+        }
     }
 }

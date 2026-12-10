@@ -80,6 +80,26 @@ struct ContentView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .alert(
+            "Previous \(model.orphanedRecovery?.vmName ?? "VM") Session Active",
+            isPresented: Binding(
+                get: { model.orphanedRecovery != nil },
+                set: { if !$0 { model.orphanedRecovery = nil } }
+            )
+        ) {
+            if let info = model.orphanedRecovery {
+                Button("Stop Old Process & Start Fresh", role: .destructive) {
+                    model.stopOrphanedAndRestart(vmId: info.vmId, pid: info.pid)
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                model.orphanedRecovery = nil
+            }
+        } message: {
+            if let info = model.orphanedRecovery {
+                Text("An older QEMU process (PID \(info.pid)) from a previous session is still holding the disk lock without an active display socket.")
+            }
+        }
     }
 
     private var emptyState: some View {

@@ -1,12 +1,25 @@
 import AppKit
+import Darwin
 import SwiftUI
 
+@MainActor
 final class MizuAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
+    private var termSource: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+
+        // Gracefully stop running QEMU children if mizuVM receives SIGTERM (e.g. pkill/restart)
+        signal(SIGTERM, SIG_IGN)
+        let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        src.setEventHandler { [weak self] in
+            self?.model?.stopAllOnQuit()
+            NSApp.terminate(nil)
+        }
+        src.resume()
+        termSource = src
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

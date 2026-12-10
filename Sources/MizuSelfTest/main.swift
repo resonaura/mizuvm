@@ -33,6 +33,8 @@ struct MizuSelfTestRunner {
             ("QmpClient Live Unix Socket Handshake + Powerdown", testLiveUnixSocketQmp),
             ("KeyCodeMap + RfbWire Protocol Encoders", testRfbWireAndKeys),
             ("RfbClient Live Unix Socket Handshake + BGRA Frame", testLiveRfbLoopback),
+            ("QmpClient Reachability Probe (Live vs Missing)", testQmpReachability),
+            ("ProcessRunner External Reattach + Sync Shutdown", testAttachAndStopAllSync),
         ]
 
         var passed = 0
@@ -380,5 +382,109 @@ struct MizuSelfTestRunner {
         try assertEq(fb.pixels[0], 0xFF)
         try assertEq(fb.pixels[1], 0x80)
         try assertEq(fb.pixels[2], 0x10)
+    }
+
+    static func testQmpReachability() async throws {
+        try assertTrue(!QmpClient(socketPath: "/tmp/mizuvm-does-not-exist-\(getpid()).sock", timeoutSeconds: 1).isReachable(), "missing socket must not be reachable")
+
+        let sockPath = "/tmp/mizuvm-reach-\(getpid()).sock"
+        try? FileManager.default.removeItem(atPath: sockPath)
+        defer { try? FileManager.default.removeItem(atPath: sockPath) }
+
+        let serverFd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        try assertTrue(serverFd >= 0, "socket failed")
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(sockPath.utf8CString)
+        withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
+            ptr.withMemoryRebound(to: CChar.self, capacity: bytes.count) { dest in
+                for i in 0..<bytes.count { dest[i] = bytes[i] }
+            }
+        }
+        let bindRes = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(serverFd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        try assertEq(bindRes, 0, "bind failed")
+        try assertEq(Darwin.listen(serverFd, 1), 0, "listen failed")
+
+        let serverTask = Task.detached {
+            defer { Darwin.close(serverFd) }
+            let cfd = Darwin.accept(serverFd, nil, nil)
+            guard cfd >= 0 else { return }
+            defer { Darwin.close(cfd) }
+            let greeting = "{\"QMP\": {\"version\": {\"qemu\": {\"major\": 9}}}}\n"
+            _ = greeting.withCString { Darwin.write(cfd, $0, strlen($0)) }
+            for _ in 0..<2 {
+                var b: UInt8 = 0
+                while Darwin.read(cfd, &b, 1) == 1 && b != 0x0A {}
+                let reply = "{\"return\": {\"status\": \"running\"}}\n"
+                _ = reply.withCString { Darwin.write(cfd, $0, strlen($0)) }
+            }
+        }
+
+        let reachable = QmpClient(socketPath: sockPath, timeoutSeconds: 2).isReachable()
+        await serverTask.value
+        try assertTrue(reachable, "live QMP socket should be reachable")
+    }
+
+    static func testAttachAndStopAllSync() async throws {
+        final class EventBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var reattachedPid: Int32?
+            var exited = false
+            func record(_ event: ProcessEvent) {
+                lock.lock()
+                defer { lock.unlock() }
+                switch event.kind {
+                case .started(let pid, _, _, let reattached) where reattached:
+                    reattachedPid = pid
+                case .exited:
+                    exited = true
+                default:
+                    break
+                }
+            }
+            func snapshot() -> (Int32?, Bool) {
+                lock.lock()
+                defer { lock.unlock() }
+                return (reattachedPid, exited)
+            }
+        }
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        proc.arguments = ["30"]
+        try proc.run()
+        let pid = proc.processIdentifier
+        defer {
+            if Darwin.kill(pid, 0) == 0 {
+                _ = Darwin.kill(pid, SIGKILL)
+            }
+            proc.waitUntilExit()
+        }
+
+        let vmId = UUID()
+        let box = EventBox()
+        let runner = ProcessRunner { box.record($0) }
+        let match = RunningQemuMatch(pid: pid, qmpSocketPath: nil, vncSocketPath: "/tmp/mizuvm-fake-\(getpid()).vnc")
+        try assertTrue(match.hasLiveControl, "expected live control when VNC socket present")
+
+        await runner.attachExternal(vmId: vmId, match: match)
+        try assertTrue(await runner.isRunning(vmId), "attached process should report running")
+        try assertEq(box.snapshot().0, pid)
+
+        runner.stopAllSync(graceSeconds: 1.5)
+        proc.waitUntilExit()
+        try assertTrue(Darwin.kill(pid, 0) != 0, "stopAllSync should terminate child process")
+        // Calling a second time must be idempotent
+        runner.stopAllSync(graceSeconds: 0.5)
+
+        for _ in 0..<25 {
+            if box.snapshot().1 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try assertTrue(box.snapshot().1, "monitor should emit exited after stopAllSync")
     }
 }

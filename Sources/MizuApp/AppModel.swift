@@ -20,6 +20,7 @@ final class AppModel: ObservableObject {
     @Published var iconPickerVM: VMConfig?
     @Published var renamingVMId: UUID?
     @Published var snapshotsVMId: UUID?
+    @Published var orphanedRecovery: (vmId: UUID, vmName: String, pid: Int32)?
     @Published var toastMessage: String?
     @Published var errorMessage: String?
 
@@ -28,7 +29,7 @@ final class AppModel: ObservableObject {
     let store: VMStore
     let locator: RuntimeLocator
     let argBuilder: QemuArgBuilder
-    private var runner: ProcessRunner!
+    var runner: ProcessRunner!
     private var appActiveObserver: NSObjectProtocol?
 
     init(store: VMStore = VMStore(), locator: RuntimeLocator = .shared) {
@@ -45,7 +46,7 @@ final class AppModel: ObservableObject {
         refreshEnvironment()
         loadOrDiscoverVMs()
 
-        // Automatically re-sync UTM suspended state whenever user switches back from UTM
+        // Automatically re-sync UTM suspended state & detect surviving QEMU sessions on app focus
         appActiveObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
@@ -53,6 +54,7 @@ final class AppModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.syncExternalUtmStates()
+                self?.reattachRunningVMs()
             }
         }
     }
@@ -83,6 +85,7 @@ final class AppModel: ObservableObject {
         }
         vms = loaded
         syncExternalUtmStates()
+        reattachRunningVMs()
         if selectedVMId == nil || !vms.contains(where: { $0.id == selectedVMId }) {
             selectedVMId = vms.first?.id
         }
@@ -124,6 +127,7 @@ final class AppModel: ObservableObject {
     func rescanLocalVMs() {
         refreshEnvironment()
         let synced = syncExternalUtmStates()
+        reattachRunningVMs()
         let discovered = store.discoverInitialVMs(locator: locator)
         var added = 0
         for candidate in discovered {
@@ -247,12 +251,57 @@ final class AppModel: ObservableObject {
     func startVM(_ id: UUID) {
         syncExternalUtmStates()
         guard let config = vms.first(where: { $0.id == id }) else { return }
+        let currentStatus = runtimeState(for: id).status
+        if currentStatus == .running {
+            if runtimeState(for: id).vncSocketPath != nil {
+                openDisplayWindow(id)
+            }
+            return
+        }
+        if currentStatus == .starting {
+            return
+        }
         if config.utmSuspendedWarning {
             errorMessage = "\(config.name) has a saved suspended state in UTM. Shut it down cleanly inside UTM first."
             return
         }
         let qmp = store.qmpSocketPath(for: id)
         let vnc = config.displayMode == .nativeWindow ? store.vncSocketPath(for: id) : nil
+        let diskPath = config.diskPath
+
+        Task.detached { [weak self] in
+            let existing = ProcessRunner.findRunningQemu(
+                diskPath: diskPath,
+                qmpSocketPath: qmp,
+                vncSocketPath: vnc ?? ""
+            )
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if let existing {
+                    if existing.hasLiveControl {
+                        Task {
+                            await self.runner.attachExternal(vmId: id, match: existing)
+                            await MainActor.run {
+                                if existing.vncSocketPath != nil {
+                                    self.openDisplayWindow(id)
+                                    self.showToast("Reconnected to running \(config.name) (PID \(existing.pid))")
+                                } else {
+                                    self.showToast("Re-attached to running \(config.name) (PID \(existing.pid))")
+                                }
+                            }
+                        }
+                    } else {
+                        self.orphanedRecovery = (vmId: id, vmName: config.name, pid: existing.pid)
+                    }
+                    return
+                }
+                self.launchFreshVM(config: config, qmp: qmp, vnc: vnc)
+            }
+        }
+    }
+
+    func launchFreshVM(config: VMConfig, qmp: String, vnc: String?) {
+        let id = config.id
         do {
             let spec = try argBuilder.build(
                 config: config,
@@ -281,9 +330,10 @@ final class AppModel: ObservableObject {
                 openDisplayWindowAction?(id)
             }
 
+            let diskPath = config.diskPath
             Task {
                 do {
-                    try await runner.start(vmId: id, spec: spec)
+                    try await runner.start(vmId: id, spec: spec, diskPath: diskPath)
                 } catch {
                     await MainActor.run {
                         self.displaySessions.removeValue(forKey: id)?.disconnect()
@@ -302,113 +352,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func gracefulShutdownVM(_ id: UUID) {
-        guard let sock = runtimeState(for: id).qmpSocketPath else {
-            forceStopVM(id)
-            return
-        }
-        var s = runtimeState(for: id)
-        s.status = .stopping
-        s.logLines.append("==> Sending ACPI shutdown via QMP")
-        runtimeStates[id] = s
-        Task.detached {
-            do {
-                try QmpClient(socketPath: sock).powerdown()
-            } catch {
-                await MainActor.run { [weak self] in
-                    self?.errorMessage = "ACPI shutdown failed: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    func resetVM(_ id: UUID) {
-        guard let sock = runtimeState(for: id).qmpSocketPath else { return }
-        Task.detached {
-            do {
-                try QmpClient(socketPath: sock).reset()
-                await MainActor.run { [weak self] in
-                    self?.showToast("Sent reset signal")
-                }
-            } catch {
-                await MainActor.run { [weak self] in
-                    self?.errorMessage = "Reset failed: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    func forceStopVM(_ id: UUID) {
-        Task {
-            await runner.forceStop(id)
-        }
-    }
-
-    func sendCtrlAltDel(_ id: UUID) {
-        guard let sock = runtimeState(for: id).qmpSocketPath else { return }
-        Task.detached {
-            do {
-                try QmpClient(socketPath: sock).sendCtrlAltDel()
-                await MainActor.run { [weak self] in
-                    self?.showToast("Sent Ctrl+Alt+Del")
-                }
-            } catch {
-                await MainActor.run { [weak self] in
-                    self?.errorMessage = "Ctrl+Alt+Del failed: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    func changeCD(vmId: UUID, isoPath: String?) {
-        guard var config = vms.first(where: { $0.id == vmId }) else { return }
-        config.cdromISOPath = isoPath
-        updateVM(config)
-
-        guard runtimeState(for: vmId).status == .running,
-              let sock = runtimeState(for: vmId).qmpSocketPath else {
-            let label = isoPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Ejected"
-            showToast("CD set to \(label)")
-            return
-        }
-
-        Task.detached {
-            do {
-                try QmpClient(socketPath: sock).changeCD(isoPath: isoPath)
-                let label = isoPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Ejected"
-                await MainActor.run { [weak self] in
-                    self?.showToast("Hot-swapped CD: \(label)")
-                }
-            } catch {
-                await MainActor.run { [weak self] in
-                    self?.errorMessage = "Live CD swap failed: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    func captureScreenshot(_ id: UUID) {
-        guard let sock = runtimeState(for: id).qmpSocketPath else { return }
-        let ppm = "/tmp/mizuvm-shot-\(id.uuidString.prefix(8)).ppm"
-        let png = store.screenshotPath(for: id)
-        Task.detached {
-            do {
-                try QmpClient(socketPath: sock).screendump(toPPMPath: ppm)
-                try VMStore.convertPPMToPNG(ppmPath: ppm, pngPath: png)
-                await MainActor.run { [weak self] in
-                    guard let self, var vm = self.vms.first(where: { $0.id == id }) else { return }
-                    vm.screenshotPath = png
-                    self.updateVM(vm)
-                    self.showToast("Screenshot captured")
-                }
-            } catch {
-                await MainActor.run { [weak self] in
-                    self?.errorMessage = "Screenshot failed: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
     func clearLogs(_ id: UUID) {
         var s = runtimeState(for: id)
         s.logLines.removeAll()
@@ -420,9 +363,7 @@ final class AppModel: ObservableObject {
             session.disconnect()
         }
         displaySessions.removeAll()
-        Task {
-            await runner.stopAll()
-        }
+        runner.stopAllSync(graceSeconds: 2.2)
     }
 
     func showToast(_ msg: String) {
@@ -438,13 +379,17 @@ final class AppModel: ObservableObject {
     private func handleProcessEvent(_ event: ProcessEvent) {
         var state = runtimeState(for: event.vmId)
         switch event.kind {
-        case .started(let pid, let qmp, let vnc):
+        case .started(let pid, let qmp, let vnc, let reattached):
             state.status = .running
             state.pid = pid
             state.qmpSocketPath = qmp
             state.vncSocketPath = vnc
-            state.startedAt = Date()
-            state.logLines.append("==> Running (PID \(pid), QMP \(qmp))")
+            state.startedAt = state.startedAt ?? Date()
+            if reattached {
+                state.logLines.append("==> Re-attached to running QEMU (PID \(pid))")
+            } else {
+                state.logLines.append("==> Running (PID \(pid), QMP \(qmp ?? "none"))")
+            }
             if let vnc {
                 if let existing = displaySessions[event.vmId] {
                     existing.connect()
