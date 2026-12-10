@@ -97,6 +97,15 @@ struct VMDetailView: View {
                 .disabled(!isRunning)
                 .help("Live Snapshots")
 
+                if DriverGuide.make(for: vm) != nil {
+                    Button {
+                        model.driverGuideVMId = vm.id
+                    } label: {
+                        Label("Guest Drivers", systemImage: "wrench.and.screwdriver")
+                    }
+                    .help("How to install graphics, sound and network drivers")
+                }
+
                 Button {
                     model.editingVM = vm
                 } label: {
@@ -225,7 +234,7 @@ struct VMDetailView: View {
                                     dockIconButton("arrow.counterclockwise", help: "Reset", fg: titleColor) {
                                         model.resetVM(vm.id)
                                     }
-                                    dockIconButton("stop.fill", help: "Force Stop", fg: .white, tint: MizuTheme.danger.opacity(0.55)) {
+                                    dockIconButton("stop.fill", help: "Force Stop", fg: .white, tint: MizuTheme.danger) {
                                         model.forceStopVM(vm.id)
                                     }
                                 }
@@ -254,7 +263,7 @@ struct VMDetailView: View {
                                 .padding(.vertical, 8)
                                 .mizuGlassCapsule(
                                     .regular,
-                                    tint: isRunning ? MizuTheme.danger.opacity(0.60) : nil,
+                                    tint: isRunning ? MizuTheme.danger : nil,
                                     interactive: true
                                 )
                             }
@@ -359,6 +368,14 @@ struct VMDetailView: View {
             Button("Browse…") {
                 if let path = FilePicker.pickFile(title: "Choose ISO Image", extensions: ["iso"]) {
                     model.changeCD(vmId: vm.id, isoPath: path)
+                }
+            }
+            if DriverGuide.make(for: vm) != nil {
+                Divider()
+                Button {
+                    model.driverGuideVMId = vm.id
+                } label: {
+                    Label("How to Install Drivers…", systemImage: "wrench.and.screwdriver")
                 }
             }
         } label: {

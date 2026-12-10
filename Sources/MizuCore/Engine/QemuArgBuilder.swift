@@ -358,9 +358,10 @@ public struct QemuArgBuilder: Sendable {
 
     private func audioArgs(config: VMConfig, isAero: Bool) -> [String] {
         guard config.audio != .none else { return [] }
-        let bufLen = isAero ? "46440" : "23220"
-        let bufCount = isAero ? "8" : "4"
-        var out = ["-audiodev", "coreaudio,id=snd0,out.buffer-length=\(bufLen),out.buffer-count=\(bufCount)"]
+        // Disable unused CoreAudio input voice (prevents Bluetooth headphones from dropping out of
+        // A2DP into HFP/SCO), keep 8×46.4 ms output headroom for TCG/Bluetooth bursts without
+        // excessive A/V lag, and use a 5 ms mixer timer so guest DMA FIFOs stay fed under TCG stalls.
+        var out = ["-audiodev", "coreaudio,id=snd0,in.voices=0,out.buffer-length=46440,out.buffer-count=8,timer-period=5000"]
         switch config.audio {
         case .none:
             return []

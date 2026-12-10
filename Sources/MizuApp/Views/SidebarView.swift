@@ -26,9 +26,6 @@ struct SidebarView: View {
                                 }
                             }
                         }
-                        .contextMenu {
-                            vmContextMenu(vm)
-                        }
                 }
                 .dropDestination(for: String.self) { items, destination in
                     Task { @MainActor in
@@ -53,6 +50,11 @@ struct SidebarView: View {
                         .contextMenu {
                             vmContextMenu(vm)
                         }
+                        .simultaneousGesture(
+                            TapGesture(count: 2).onEnded {
+                                model.openOrStartVM(vm.id)
+                            }
+                        )
                 }
                 .onMove { source, destination in
                     withAnimation(reduceMotion ? nil : MizuMotion.layout) {
@@ -62,6 +64,16 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .mizuSidebarPrimaryAction(
+            menu: { id in
+                if let vm = model.vms.first(where: { $0.id == id }) {
+                    vmContextMenu(vm)
+                }
+            },
+            primaryAction: { id in
+                model.openOrStartVM(id)
+            }
+        )
         .animation(reduceMotion ? nil : MizuMotion.layout, value: model.vms.map(\.id))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -188,9 +200,13 @@ struct SidebarView: View {
                 } label: {
                     Image(systemName: state.status == .running ? "stop.fill" : "play.fill")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(state.status == .running ? MizuTheme.danger : Color.primary)
+                        .foregroundStyle(state.status == .running ? Color.white : Color.primary)
                         .frame(width: 24, height: 24)
-                        .mizuGlassCircle(.regular, interactive: true)
+                        .mizuGlassCircle(
+                            .regular,
+                            tint: state.status == .running ? MizuTheme.danger : nil,
+                            interactive: true
+                        )
                 }
                 .buttonStyle(.plain)
                 .help(state.status == .running ? "Shut Down" : "Start")
@@ -276,6 +292,14 @@ struct SidebarView: View {
                 model.startVM(vm.id)
             } label: {
                 Label("Run", systemImage: "play.fill")
+            }
+        }
+
+        if DriverGuide.make(for: vm) != nil {
+            Button {
+                model.driverGuideVMId = vm.id
+            } label: {
+                Label("Guest Drivers…", systemImage: "wrench.and.screwdriver")
             }
         }
 

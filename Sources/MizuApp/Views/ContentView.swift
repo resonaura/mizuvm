@@ -57,6 +57,17 @@ struct ContentView: View {
                     .environmentObject(model)
             }
         }
+        .sheet(
+            isPresented: Binding(
+                get: { model.driverGuideVMId != nil },
+                set: { if !$0 { model.driverGuideVMId = nil } }
+            )
+        ) {
+            if let guideId = model.driverGuideVMId {
+                DriverGuideSheet(vmId: guideId)
+                    .environmentObject(model)
+            }
+        }
         .alert(
             "MizuVM",
             isPresented: Binding(

@@ -51,15 +51,25 @@ extension View {
             let styled: Glass = interactive ? tinted.interactive() : tinted
             self.glassEffect(styled, in: shape)
         } else {
+            self.mizuMaterialFallback(variant, tint: tint, in: shape)
+        }
+        #else
+        self.mizuMaterialFallback(variant, tint: tint, in: shape)
+        #endif
+    }
+
+    /// Pre-Liquid-Glass fallback: system material, or a solid system tint when one is requested.
+    @ViewBuilder
+    private func mizuMaterialFallback<S: InsettableShape>(_ variant: MizuGlassVariant, tint: Color?, in shape: S) -> some View {
+        if let tint {
+            self
+                .background(shape.fill(tint))
+                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75))
+        } else {
             self
                 .background(variant == .clear ? .ultraThinMaterial : .regularMaterial, in: shape)
                 .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75))
         }
-        #else
-        self
-            .background(variant == .clear ? .ultraThinMaterial : .regularMaterial, in: shape)
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75))
-        #endif
     }
 
     @ViewBuilder

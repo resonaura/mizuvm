@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     @Published var iconPickerVM: VMConfig?
     @Published var renamingVMId: UUID?
     @Published var snapshotsVMId: UUID?
+    @Published var driverGuideVMId: UUID?
     @Published var orphanedRecovery: (vmId: UUID, vmName: String, pid: Int32)?
     @Published var toastMessage: String?
     @Published var errorMessage: String?
@@ -253,6 +254,23 @@ final class AppModel: ObservableObject {
 
     func openDisplayWindow(_ id: UUID) {
         openDisplayWindowAction?(id)
+    }
+
+    /// Double-click / primary action: opens and raises an active session window, or launches the VM if stopped.
+    func openOrStartVM(_ id: UUID) {
+        guard let config = vms.first(where: { $0.id == id }) else { return }
+        let state = runtimeState(for: id)
+        if state.status == .running || state.status == .starting {
+            if config.displayMode == .nativeWindow || state.vncSocketPath != nil {
+                openDisplayWindow(id)
+            } else if let pid = state.pid, let app = NSRunningApplication(processIdentifier: pid) {
+                app.activate(options: .activateIgnoringOtherApps)
+            } else {
+                showToast("\(config.name) is already running")
+            }
+            return
+        }
+        startVM(id)
     }
 
     // MARK: - Lifecycle & QMP

@@ -38,6 +38,7 @@ struct MizuSelfTestRunner {
             ("QmpClient Reachability Probe (Live vs Missing)", testQmpReachability),
             ("ProcessRunner External Reattach + Sync Shutdown", testAttachAndStopAllSync),
             ("ScreenshotCodec Blank Filter + Atomic PNG Encode", testScreenshotCodec),
+            ("DriverGuide Windows 95 Graphics Steps", testDriverGuide),
         ]
 
         var passed = 0
@@ -72,6 +73,10 @@ struct MizuSelfTestRunner {
         try assertTrue(spec.arguments.contains("cirrus-vga"), "expected cirrus-vga")
         try assertTrue(spec.arguments.contains("file=/tmp/win95.qcow2,format=qcow2,if=ide,index=0,cache=writeback,aio=threads"), "expected writeback AIO")
         try assertTrue(spec.arguments.contains("sb16,audiodev=snd0"), "expected sb16")
+        try assertTrue(
+            spec.arguments.contains("coreaudio,id=snd0,in.voices=0,out.buffer-length=46440,out.buffer-count=8,timer-period=5000"),
+            "expected Bluetooth/TCG-tuned CoreAudio audiodev"
+        )
         try assertTrue(spec.arguments.contains("if=none,id=cd0,media=cdrom,readonly=on,file=/tmp/drv.iso"), "expected CD ISO")
 
         // Verify Win95 Hardware 3D (Aero Metal VMVGA + vmdisp9x) mode
@@ -315,5 +320,22 @@ struct MizuSelfTestRunner {
         try ScreenshotCodec.savePNG(teal, to: path)
         let data = try Data(contentsOf: URL(fileURLWithPath: path))
         try assertEq(Array(data.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
+    }
+
+    static func testDriverGuide() throws {
+        guard let win95 = VMPreset.all.first(where: { $0.id == "win95" }) else {
+            throw AssertionFailure(description: "Missing win95 preset")
+        }
+        var cfg95 = win95.makeConfig("Windows 95", "/tmp/w95.qcow2", nil)
+        cfg95.display = .vmvga
+        let guide = DriverGuide.make(for: cfg95)
+        try assertTrue(guide != nil, "expected DriverGuide for Win95")
+        try assertTrue(guide?.steps.contains { $0.cdPath == "D:\\01-Graphics-3D-Win95" } == true, "expected graphics driver CD folder")
+        try assertTrue(guide?.steps.contains { $0.detail.contains("vmdisp9x.inf") } == true, "expected vmdisp9x.inf guidance")
+
+        guard let linux = VMPreset.all.first(where: { $0.id == "linux" }) else {
+            throw AssertionFailure(description: "Missing linux preset")
+        }
+        try assertTrue(DriverGuide.make(for: linux.makeConfig("Linux", "/tmp/l.qcow2", nil)) == nil, "Linux should not need driver guide")
     }
 }

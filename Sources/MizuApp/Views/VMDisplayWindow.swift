@@ -9,6 +9,8 @@ struct VMDisplayWindow: View {
 
     let vmId: UUID
 
+    @StateObject private var showingDriverGuide = StateBox<Bool>(false)
+
     private var vm: VMConfig? {
         model.vms.first { $0.id == vmId }
     }
@@ -46,12 +48,18 @@ struct VMDisplayWindow: View {
         .animation(reduceMotion ? nil : MizuMotion.smooth, value: isRunning)
         .navigationTitle(vm?.name ?? "MizuVM Display")
         .frame(minWidth: 480, minHeight: 360)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                if let session {
-                    VMDisplayToolbarStatus(session: session)
-                }
+        .background {
+            if let session {
+                VMDisplayToolbarStatus(session: session)
+            } else {
+                WindowSubtitleSetter(subtitle: isRunning ? "" : "Powered Off")
             }
+        }
+        .sheet(isPresented: $showingDriverGuide.value) {
+            DriverGuideSheet(vmId: vmId)
+                .environmentObject(model)
+        }
+        .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if let vm {
                     toolbarPrimaryActions(for: vm)
@@ -126,6 +134,15 @@ struct VMDisplayWindow: View {
         }
         .disabled(!isRunning)
         .help("Snapshots")
+
+        if DriverGuide.make(for: vm) != nil {
+            Button {
+                showingDriverGuide.value = true
+            } label: {
+                Label("Guest Drivers", systemImage: "wrench.and.screwdriver")
+            }
+            .help("How to install graphics, sound and network drivers")
+        }
     }
 
     private func cdMenu(for vm: VMConfig) -> some View {
@@ -150,6 +167,14 @@ struct VMDisplayWindow: View {
             Button("Browse…") {
                 if let path = FilePicker.pickFile(title: "Choose ISO Image", extensions: ["iso"]) {
                     model.changeCD(vmId: vm.id, isoPath: path)
+                }
+            }
+            if DriverGuide.make(for: vm) != nil {
+                Divider()
+                Button {
+                    showingDriverGuide.value = true
+                } label: {
+                    Label("How to Install Drivers…", systemImage: "wrench.and.screwdriver")
                 }
             }
         } label: {
@@ -244,19 +269,19 @@ private struct VMDisplayCanvasContainer: View {
 private struct VMDisplayToolbarStatus: View {
     @ObservedObject var session: VMDisplaySession
 
-    var body: some View {
-        if session.isConnected {
-            HStack(spacing: 6) {
-                Text("\(session.guestWidth)×\(session.guestHeight)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                if !session.isAbsolutePointer && !session.isMouseCaptured {
-                    Text("• Click to capture")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                }
-            }
+    private var subtitle: String {
+        guard session.isConnected else { return "Connecting…" }
+        var text = "\(session.guestWidth) × \(session.guestHeight)"
+        if session.isMouseCaptured {
+            text += " · Press ⌃⌥ to release mouse"
+        } else if !session.isAbsolutePointer {
+            text += " · Click to capture mouse"
         }
+        return text
+    }
+
+    var body: some View {
+        WindowSubtitleSetter(subtitle: subtitle)
     }
 }
 

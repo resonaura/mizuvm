@@ -21,6 +21,7 @@ final class QemuArgBuilderTests: XCTestCase {
         XCTAssertTrue(spec.arguments.contains("cirrus-vga"))
         XCTAssertTrue(spec.arguments.contains("file=/tmp/win95.qcow2,format=qcow2,if=ide,index=0,cache=writeback,aio=threads"))
         XCTAssertTrue(spec.arguments.contains("sb16,audiodev=snd0"))
+        XCTAssertTrue(spec.arguments.contains("coreaudio,id=snd0,in.voices=0,out.buffer-length=46440,out.buffer-count=8,timer-period=5000"))
         XCTAssertTrue(spec.arguments.contains { $0.contains("pcnet,netdev=net0") })
         XCTAssertTrue(spec.arguments.contains("if=none,id=cd0,media=cdrom,readonly=on,file=/tmp/drv.iso"))
         XCTAssertTrue(spec.arguments.contains("unix:/tmp/test-w95.sock,server=on,wait=off"))

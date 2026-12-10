@@ -44,6 +44,28 @@ extension View {
         }
     }
 
+    /// Native list context menu + double-click primary action (macOS 13+).
+    /// macOS 12 rows attach their own `.contextMenu` and double-tap gesture instead.
+    @ViewBuilder
+    func mizuSidebarPrimaryAction<M: View>(
+        @ViewBuilder menu: @escaping (UUID) -> M,
+        primaryAction: @escaping (UUID) -> Void
+    ) -> some View {
+        if #available(macOS 13.0, *) {
+            self.contextMenu(forSelectionType: UUID.self) { ids in
+                if let id = ids.first {
+                    menu(id)
+                }
+            } primaryAction: { ids in
+                if let id = ids.first {
+                    primaryAction(id)
+                }
+            }
+        } else {
+            self
+        }
+    }
+
     @ViewBuilder
     func mizuNumericContentTransition() -> some View {
         if #available(macOS 13.0, *) {
@@ -98,6 +120,45 @@ struct MizuLabeledValue: View {
                 Spacer()
                 Text(value)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Sets the hosting `NSWindow` subtitle (native title-bar secondary text) from SwiftUI.
+struct WindowSubtitleSetter: NSViewRepresentable {
+    let subtitle: String
+
+    func makeNSView(context: Context) -> SubtitleObserverView {
+        let view = SubtitleObserverView(frame: .zero)
+        view.subtitle = subtitle
+        return view
+    }
+
+    func updateNSView(_ nsView: SubtitleObserverView, context: Context) {
+        nsView.subtitle = subtitle
+        nsView.applySubtitle()
+    }
+
+    final class SubtitleObserverView: NSView {
+        var subtitle: String = ""
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applySubtitle()
+        }
+
+        func applySubtitle() {
+            let value = subtitle
+            if let win = window {
+                if win.subtitle != value {
+                    win.subtitle = value
+                }
+                return
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let win = self.window, win.subtitle != self.subtitle else { return }
+                win.subtitle = self.subtitle
             }
         }
     }
