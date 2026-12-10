@@ -70,7 +70,7 @@ struct MizuSelfTestRunner {
         )
         try assertTrue(spec.executablePath.hasSuffix("qemu-system-i386"), "expected i386 binary")
         try assertTrue(spec.arguments.contains("pentium"), "expected pentium cpu")
-        try assertTrue(spec.arguments.contains("tcg,thread=single,tb-size=256"), "expected single-thread 256MB JIT")
+        try assertTrue(spec.arguments.contains("tcg,thread=single,tb-size=512"), "expected single-thread 512MB JIT")
         try assertTrue(spec.arguments.contains("cirrus-vga"), "expected cirrus-vga")
         try assertTrue(spec.arguments.contains("file=/tmp/win95.qcow2,format=qcow2,if=ide,index=0,cache=writeback,aio=threads"), "expected writeback AIO")
         try assertTrue(spec.arguments.contains("sb16,audiodev=snd0"), "expected sb16")
@@ -138,10 +138,19 @@ struct MizuSelfTestRunner {
             verifyDiskExists: false
         )
         try assertTrue(armSpec.arguments.contains("virt,highmem=on"), "expected ARM64 virt highmem")
-        try assertTrue(armSpec.arguments.contains("qemu-xhci"), "expected ARM64 xHCI")
+        try assertTrue(armSpec.arguments.contains("qemu-xhci,id=xhci"), "expected ARM64 xHCI")
+        try assertTrue(armSpec.arguments.contains("usb-tablet,bus=xhci.0"), "expected xHCI tablet")
         if VMArchitecture.hostArchitecture == .aarch64 {
             try assertTrue(armSpec.arguments.contains("hvf"), "expected Apple Silicon HVF for ARM64")
         }
+
+        guard let win7 = VMPreset.all.first(where: { $0.id == "win7-aero" }),
+              let win95 = VMPreset.all.first(where: { $0.id == "win95" }) else {
+            throw AssertionFailure(description: "Missing win7/win95 presets")
+        }
+        try assertTrue(win7.supportsVirtualization(on: .x86_64), "Intel Mac must offer HVF for Win7")
+        try assertTrue(!win7.supportsVirtualization(on: .aarch64), "Apple Silicon emulates x86 Win7")
+        try assertTrue(!win95.supportsVirtualization(on: .x86_64), "Win95 stays in TCG to avoid speed bug")
 
         guard let win311 = VMPreset.all.first(where: { $0.id == "win311" }) else {
             throw AssertionFailure(description: "Missing win311 preset")
@@ -155,7 +164,14 @@ struct MizuSelfTestRunner {
         guard let preset = VMPreset.all.first(where: { $0.id == "winxp" }) else {
             throw AssertionFailure(description: "Missing winxp preset")
         }
-        var config = preset.makeConfig("Windows XP", "/tmp/xp.qcow2", nil)
+        var config = preset.makeConfig(
+            name: "Windows XP",
+            diskPath: "/tmp/xp.qcow2",
+            isoPath: nil,
+            architecture: .x86_64,
+            useHypervisor: false,
+            useAero3D: false
+        )
         config.extraDrives = [VMExtraDrive(path: "/tmp/data.qcow2", bus: .ide, readOnly: false)]
         let spec = try QemuArgBuilder().build(
             config: config,
@@ -164,9 +180,12 @@ struct MizuSelfTestRunner {
             pipelineCacheDir: "/tmp/cache",
             verifyDiskExists: false
         )
-        try assertTrue(spec.arguments.contains("tcg,thread=multi,tb-size=256"), "expected MTTCG")
+        try assertTrue(spec.arguments.contains("tcg,thread=multi,tb-size=512"), "expected MTTCG")
         try assertTrue(spec.arguments.contains("file=/tmp/xp.qcow2,format=qcow2,if=ide,index=0,cache=writeback,aio=threads"), "expected primary IDE writeback")
-        try assertTrue(spec.arguments.contains("file=/tmp/data.qcow2,format=qcow2,if=ide,index=1"), "expected extra IDE")
+        try assertTrue(spec.arguments.contains("file=/tmp/data.qcow2,format=qcow2,if=ide,index=1,cache=writeback,aio=threads"), "expected extra IDE writeback")
+        try assertTrue(spec.arguments.contains("usb-ehci,id=ehci"), "expected USB 2.0 EHCI for WinXP")
+        try assertTrue(spec.arguments.contains("usb-tablet,bus=ehci.0"), "expected tablet on EHCI bus")
+        try assertTrue(spec.arguments.contains("base=localtime,clock=host,driftfix=slew"), "expected driftfix RTC")
         try assertTrue(spec.arguments.contains("ide-cd,drive=cd0,id=cdrom,bus=ide.1,unit=0"), "expected cd0")
         try assertTrue(spec.arguments.contains("qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"), "expected clipboard")
     }
@@ -185,7 +204,14 @@ struct MizuSelfTestRunner {
         guard let preset = VMPreset.all.first(where: { $0.id == "vista-aero" }) else {
             throw AssertionFailure(description: "Missing vista-aero preset")
         }
-        let config = preset.makeConfig("Vista Aero", "/tmp/vista.qcow2", "/tmp/guest-tools.iso")
+        let config = preset.makeConfig(
+            name: "Vista Aero",
+            diskPath: "/tmp/vista.qcow2",
+            isoPath: "/tmp/guest-tools.iso",
+            architecture: .x86_64,
+            useHypervisor: false,
+            useAero3D: true
+        )
         let spec = try QemuArgBuilder().build(
             config: config,
             qmpSocketPath: "/tmp/test-vista.sock",

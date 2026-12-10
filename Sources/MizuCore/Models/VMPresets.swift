@@ -18,15 +18,18 @@ public struct VMPreset: Identifiable, Sendable {
     ) -> VMConfig
 
     public var defaultArchitecture: VMArchitecture {
-        // Prefer an architecture that supports native virtualization on this Mac when available
         if let native = supportedArchitectures.first(where: { $0.canVirtualizeOnCurrentHost }) {
             return native
         }
         return supportedArchitectures.first ?? .x86_64
     }
 
+    /// Win3.11 / Win95 / Win98 / WinME crash with protection errors on >2 GHz CPUs under HVF,
+    /// so they stay in tuned TCG emulation while NT4/2000/XP/Vista/7/8/10/11 and Linux use HVF
+    /// whenever the host Mac CPU architecture matches.
     public func supportsVirtualization(on host: VMArchitecture = .hostArchitecture) -> Bool {
-        supportedArchitectures.contains { arch in
+        guard !osFamily.isWin9xOrDOS else { return false }
+        return supportedArchitectures.contains { arch in
             switch host {
             case .aarch64: return arch == .aarch64
             case .x86_64, .i386: return arch == .x86_64 || arch == .i386
@@ -37,9 +40,15 @@ public struct VMPreset: Identifiable, Sendable {
     /// Standard 3-argument helper preserving compatibility with tests and quick creation.
     public func makeConfig(_ name: String, _ diskPath: String, _ isoPath: String?) -> VMConfig {
         let arch = supportedArchitectures.first ?? .x86_64
-        let hvf = arch.canVirtualizeOnCurrentHost && (osFamily == .linux || osFamily == .windows10 || osFamily == .windows11)
-        let defaultAero = (id == "vista-aero" || id == "win7-aero")
-        return builder(name, diskPath, isoPath, arch, hvf, defaultAero && arch != .aarch64)
+        let preferNativeHvf: Bool = {
+            guard arch.canVirtualizeOnCurrentHost else { return false }
+            if VMArchitecture.hostArchitecture == .x86_64 {
+                return !osFamily.isWin9xOrDOS
+            }
+            return osFamily == .linux || osFamily == .windows10 || osFamily == .windows11
+        }()
+        let defaultAero = (id == "vista-aero" || id == "win7-aero") && !preferNativeHvf
+        return builder(name, diskPath, isoPath, arch, preferNativeHvf, defaultAero && arch != .aarch64)
     }
 
     /// Full UTM-style builder allowing explicit architecture (`ARM64` / `x86_64` / `i386`),
@@ -53,9 +62,17 @@ public struct VMPreset: Identifiable, Sendable {
         useAero3D: Bool
     ) -> VMConfig {
         let validArch = supportedArchitectures.contains(architecture) ? architecture : defaultArchitecture
-        let validHvf = useHypervisor && validArch.canVirtualizeOnCurrentHost
+        let validHvf = useHypervisor && validArch.canVirtualizeOnCurrentHost && !osFamily.isWin9xOrDOS
         let validAero = useAero3D && supportsAero3D && validArch != .aarch64 && !validHvf
         return builder(name, diskPath, isoPath, validArch, validHvf, validAero)
+    }
+
+    private static func tunedCores(hvf: Bool, maxTcgCores: Int = 3) -> Int {
+        let host = max(1, RuntimeLocator.hostCoreCount())
+        if hvf {
+            return min(4, max(2, host / 2))
+        }
+        return min(maxTcgCores, max(1, host - 1))
     }
 
     // MARK: - Complete Windows 3.11 → Windows 11 + Linux Preset Catalog
@@ -74,7 +91,8 @@ public struct VMPreset: Identifiable, Sendable {
                     return VMConfig(
                         name: name, osFamily: .windows11, backend: .standard,
                         architecture: .aarch64, machine: .virt, cpuModel: hvf ? "host" : "max",
-                        cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                        cpuCores: tunedCores(hvf: hvf, maxTcgCores: 4), forceMulticore: !hvf,
+                        useHypervisor: hvf, useUEFI: true,
                         memoryMB: 4096, jitCacheMB: hvf ? 0 : 1024,
                         display: .ramfb, vramMB: 256, dynamicResolution: false,
                         diskPath: disk, diskBus: .virtio, cdromISOPath: iso,
@@ -86,9 +104,10 @@ public struct VMPreset: Identifiable, Sendable {
                     name: name, osFamily: .windows11, backend: aero ? .aero3d : .standard,
                     architecture: .x86_64, machine: aero ? .pc : .q35,
                     cpuModel: hvf ? "host" : "Nehalem",
-                    cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                    cpuCores: tunedCores(hvf: hvf, maxTcgCores: 3), forceMulticore: !hvf,
+                    useHypervisor: hvf, useUEFI: true,
                     memoryMB: 4096, jitCacheMB: hvf ? 0 : 1024,
-                    display: aero ? .vmvga : .virtioVGA, vramMB: 256, vgpuGeneration: 9,
+                    display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
                     dynamicResolution: aero,
                     diskPath: disk, diskBus: .ahci, cdromISOPath: iso,
                     audio: .intelHDA, network: .e1000, usbTablet: true,
@@ -109,7 +128,8 @@ public struct VMPreset: Identifiable, Sendable {
                     return VMConfig(
                         name: name, osFamily: .windows10, backend: .standard,
                         architecture: .aarch64, machine: .virt, cpuModel: hvf ? "host" : "max",
-                        cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                        cpuCores: tunedCores(hvf: hvf, maxTcgCores: 4), forceMulticore: !hvf,
+                        useHypervisor: hvf, useUEFI: true,
                         memoryMB: 4096, jitCacheMB: hvf ? 0 : 1024,
                         display: .ramfb, vramMB: 256, dynamicResolution: false,
                         diskPath: disk, diskBus: .virtio, cdromISOPath: iso,
@@ -121,7 +141,8 @@ public struct VMPreset: Identifiable, Sendable {
                     name: name, osFamily: .windows10, backend: aero ? .aero3d : .standard,
                     architecture: .x86_64, machine: aero ? .pc : .q35,
                     cpuModel: hvf ? "host" : "Nehalem",
-                    cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                    cpuCores: tunedCores(hvf: hvf, maxTcgCores: 3), forceMulticore: !hvf,
+                    useHypervisor: hvf, useUEFI: true,
                     memoryMB: 4096, jitCacheMB: hvf ? 0 : 1024,
                     display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
                     dynamicResolution: aero,
@@ -144,7 +165,8 @@ public struct VMPreset: Identifiable, Sendable {
                     name: name, osFamily: .windows8, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
                     cpuModel: hvf ? "host" : "Nehalem",
-                    cpuCores: 3, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: false,
+                    cpuCores: tunedCores(hvf: hvf, maxTcgCores: 3), forceMulticore: !hvf,
+                    useHypervisor: hvf, useUEFI: false,
                     memoryMB: 2048, jitCacheMB: hvf ? 0 : 1024,
                     display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
                     dynamicResolution: aero,
@@ -167,7 +189,8 @@ public struct VMPreset: Identifiable, Sendable {
                     name: name, osFamily: .windows7, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
                     cpuModel: hvf ? "host" : "Nehalem",
-                    cpuCores: 3, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: false,
+                    cpuCores: tunedCores(hvf: hvf, maxTcgCores: 3), forceMulticore: !hvf,
+                    useHypervisor: hvf, useUEFI: false,
                     memoryMB: 2048, jitCacheMB: hvf ? 0 : 1024,
                     display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
                     dynamicResolution: aero,
@@ -190,7 +213,8 @@ public struct VMPreset: Identifiable, Sendable {
                     name: name, osFamily: .windowsVista, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
                     cpuModel: hvf ? "host" : "Nehalem",
-                    cpuCores: 3, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: false,
+                    cpuCores: tunedCores(hvf: hvf, maxTcgCores: 3), forceMulticore: !hvf,
+                    useHypervisor: hvf, useUEFI: false,
                     memoryMB: 2048, jitCacheMB: hvf ? 0 : 1024,
                     display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
                     dynamicResolution: aero,
@@ -213,8 +237,9 @@ public struct VMPreset: Identifiable, Sendable {
                     name: name, osFamily: .windowsXP, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
                     cpuModel: hvf ? "host" : "qemu64",
-                    cpuCores: 2, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: false,
-                    memoryMB: 1024, jitCacheMB: hvf ? 0 : 256,
+                    cpuCores: tunedCores(hvf: hvf, maxTcgCores: 2), forceMulticore: !hvf,
+                    useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 1024, jitCacheMB: hvf ? 0 : 512,
                     display: aero ? .vmvga : .stdVGA, vramMB: 128, vgpuGeneration: 9,
                     dynamicResolution: aero,
                     diskPath: disk, diskBus: .ide, cdromISOPath: iso,
@@ -235,9 +260,9 @@ public struct VMPreset: Identifiable, Sendable {
                 VMConfig(
                     name: name, osFamily: .windows2000, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
-                    cpuModel: "pentium3",
+                    cpuModel: hvf ? "host" : "pentium3",
                     cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
-                    memoryMB: 512, jitCacheMB: hvf ? 0 : 256,
+                    memoryMB: 512, jitCacheMB: hvf ? 0 : 512,
                     display: aero ? .vmvga : .vmwareSVGA, vramMB: 64, vgpuGeneration: 9,
                     dynamicResolution: false,
                     diskPath: disk, diskBus: .ide, cdromISOPath: iso,
@@ -258,7 +283,7 @@ public struct VMPreset: Identifiable, Sendable {
                 VMConfig(
                     name: name, osFamily: .windowsNT4, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
-                    cpuModel: "pentium2",
+                    cpuModel: hvf ? "host" : "pentium2",
                     cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
                     memoryMB: 256, jitCacheMB: hvf ? 0 : 256,
                     display: aero ? .vmvga : .stdVGA, vramMB: 32, vgpuGeneration: 9,
@@ -277,13 +302,13 @@ public struct VMPreset: Identifiable, Sendable {
             defaultDiskGB: 4,
             supportedArchitectures: [.i386],
             supportsAero3D: true,
-            builder: { name, disk, iso, arch, hvf, aero in
+            builder: { name, disk, iso, arch, _, aero in
                 VMConfig(
                     name: name, osFamily: .windowsME, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
                     cpuModel: "pentium",
-                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
-                    memoryMB: 512, jitCacheMB: hvf ? 0 : 256,
+                    cpuCores: 1, forceMulticore: false, useHypervisor: false, useUEFI: false,
+                    memoryMB: 512, jitCacheMB: 512,
                     display: aero ? .vmvga : .stdVGA, vramMB: 64, vgpuGeneration: 9,
                     dynamicResolution: false,
                     diskPath: disk, diskBus: .ide, cdromISOPath: iso,
@@ -300,13 +325,13 @@ public struct VMPreset: Identifiable, Sendable {
             defaultDiskGB: 2,
             supportedArchitectures: [.i386],
             supportsAero3D: true,
-            builder: { name, disk, iso, arch, hvf, aero in
+            builder: { name, disk, iso, arch, _, aero in
                 VMConfig(
                     name: name, osFamily: .windows98, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
                     cpuModel: "pentium",
-                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
-                    memoryMB: 256, jitCacheMB: hvf ? 0 : 256,
+                    cpuCores: 1, forceMulticore: false, useHypervisor: false, useUEFI: false,
+                    memoryMB: 256, jitCacheMB: 512,
                     display: aero ? .vmvga : .cirrus, vramMB: 64, vgpuGeneration: 9,
                     dynamicResolution: false,
                     diskPath: disk, diskBus: .ide, cdromISOPath: iso,
@@ -323,13 +348,13 @@ public struct VMPreset: Identifiable, Sendable {
             defaultDiskGB: 2,
             supportedArchitectures: [.i386],
             supportsAero3D: true,
-            builder: { name, disk, iso, arch, hvf, aero in
+            builder: { name, disk, iso, arch, _, aero in
                 VMConfig(
                     name: name, osFamily: .windows95, backend: aero ? .aero3d : .standard,
                     architecture: arch, machine: .pc,
                     cpuModel: "pentium",
-                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
-                    memoryMB: 256, jitCacheMB: hvf ? 0 : 256,
+                    cpuCores: 1, forceMulticore: false, useHypervisor: false, useUEFI: false,
+                    memoryMB: 256, jitCacheMB: 512,
                     display: aero ? .vmvga : .cirrus, vramMB: 64, vgpuGeneration: 9,
                     dynamicResolution: false,
                     diskPath: disk, diskBus: .ide, cdromISOPath: iso,
@@ -346,13 +371,13 @@ public struct VMPreset: Identifiable, Sendable {
             defaultDiskGB: 1,
             supportedArchitectures: [.i386],
             supportsAero3D: false,
-            builder: { name, disk, iso, arch, hvf, _ in
+            builder: { name, disk, iso, arch, _, _ in
                 VMConfig(
                     name: name, osFamily: .windows311, backend: .standard,
                     architecture: arch, machine: .pc,
                     cpuModel: "486",
-                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
-                    memoryMB: 32, jitCacheMB: hvf ? 0 : 128,
+                    cpuCores: 1, forceMulticore: false, useHypervisor: false, useUEFI: false,
+                    memoryMB: 32, jitCacheMB: 256,
                     display: .cirrus, vramMB: 16, vgpuGeneration: 9,
                     dynamicResolution: false,
                     diskPath: disk, diskBus: .ide, cdromISOPath: iso,
@@ -374,8 +399,9 @@ public struct VMPreset: Identifiable, Sendable {
                     return VMConfig(
                         name: name, osFamily: .linux, backend: .standard,
                         architecture: .aarch64, machine: .virt, cpuModel: hvf ? "host" : "max",
-                        cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
-                        memoryMB: 2048, jitCacheMB: hvf ? 0 : 256,
+                        cpuCores: tunedCores(hvf: hvf, maxTcgCores: 4), forceMulticore: !hvf,
+                        useHypervisor: hvf, useUEFI: true,
+                        memoryMB: 2048, jitCacheMB: hvf ? 0 : 512,
                         display: .virtioVGA, vramMB: 128, dynamicResolution: false,
                         diskPath: disk, diskBus: .virtio, cdromISOPath: iso,
                         audio: .intelHDA, network: .virtioNet, usbTablet: true,
@@ -385,8 +411,9 @@ public struct VMPreset: Identifiable, Sendable {
                 return VMConfig(
                     name: name, osFamily: .linux, backend: .standard,
                     architecture: .x86_64, machine: .q35, cpuModel: hvf ? "host" : "Nehalem",
-                    cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
-                    memoryMB: 2048, jitCacheMB: hvf ? 0 : 256,
+                    cpuCores: tunedCores(hvf: hvf, maxTcgCores: 3), forceMulticore: !hvf,
+                    useHypervisor: hvf, useUEFI: true,
+                    memoryMB: 2048, jitCacheMB: hvf ? 0 : 512,
                     display: .virtioVGA, vramMB: 128, dynamicResolution: false,
                     diskPath: disk, diskBus: .virtio, cdromISOPath: iso,
                     audio: .intelHDA, network: .virtioNet, usbTablet: true,

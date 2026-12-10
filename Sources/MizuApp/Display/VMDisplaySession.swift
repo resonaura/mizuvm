@@ -44,7 +44,7 @@ final class VMDisplaySession: ObservableObject {
 
     // Lock-protected latest-frame coalescing slot prevents MainActor backlog at high FPS
     private let frameSlotLock = NSLock()
-    private nonisolated(unsafe) var pendingFrame: (image: CGImage, width: Int, height: Int)?
+    private nonisolated(unsafe) var pendingFramebuffer: RfbFramebuffer?
     private nonisolated(unsafe) var frameFlushScheduled = false
 
     init(
@@ -191,10 +191,9 @@ final class VMDisplaySession: ObservableObject {
             }
 
         case .frame(let fb):
-            guard let img = Self.makeCGImage(from: fb) else { return }
             let shouldSchedule: Bool
             frameSlotLock.lock()
-            pendingFrame = (img, fb.width, fb.height)
+            pendingFramebuffer = fb
             if !frameFlushScheduled {
                 frameFlushScheduled = true
                 shouldSchedule = true
@@ -232,18 +231,18 @@ final class VMDisplaySession: ObservableObject {
 
     private func drainPendingFrame() {
         frameSlotLock.lock()
-        let next = pendingFrame
-        pendingFrame = nil
+        let nextFb = pendingFramebuffer
+        pendingFramebuffer = nil
         frameFlushScheduled = false
         frameSlotLock.unlock()
 
-        guard let next else { return }
-        if guestWidth != next.width || guestHeight != next.height {
-            guestWidth = next.width
-            guestHeight = next.height
+        guard let nextFb, let image = Self.makeCGImage(from: nextFb) else { return }
+        if guestWidth != nextFb.width || guestHeight != nextFb.height {
+            guestWidth = nextFb.width
+            guestHeight = nextFb.height
         }
-        latestImage = next.image
-        onFrameImage?(next.image)
+        latestImage = image
+        onFrameImage?(image)
 
         frameCounter += 1
         let now = CFAbsoluteTimeGetCurrent()

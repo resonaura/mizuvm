@@ -10,8 +10,8 @@ enum VMExecutionMode: String, CaseIterable, Identifiable {
 
 @MainActor
 private final class NewVMFormState: ObservableObject {
-    @Published var executionMode: VMExecutionMode = .emulate
-    @Published var selectedPresetId: String = "vista-aero"
+    @Published var executionMode: VMExecutionMode = VMArchitecture.hostArchitecture == .x86_64 ? .virtualize : .emulate
+    @Published var selectedPresetId: String = VMArchitecture.hostArchitecture == .x86_64 ? "win7-aero" : "vista-aero"
     @Published var architecture: VMArchitecture = .x86_64
     @Published var useAero3D: Bool = true
     @Published var useUEFI: Bool = false
@@ -88,7 +88,7 @@ struct NewVMSheet: View {
         case .virtualize:
             return VMArchitecture.hostArchitecture == .aarch64
                 ? "Native Apple Hypervisor speed for ARM64 operating systems (Windows 10/11 ARM, Linux)."
-                : "Native Apple Hypervisor speed for x86 and x64 operating systems (Windows 3.11–11, Linux)."
+                : "Native Apple Hypervisor speed for x86 and x64 operating systems (Windows NT–11, Linux)."
         case .emulate:
             return "QEMU TCG with optional Aero 3D Metal acceleration for any CPU architecture (Windows 3.11–11, Linux)."
         }

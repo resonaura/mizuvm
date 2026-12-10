@@ -168,7 +168,8 @@ public final class RfbClient: @unchecked Sendable {
             guard writeAll(fd: sockFd, bytes: RfbWire.encodeSetPixelFormatBGRA32()) else {
                 throw RfbError.ioClosed
             }
-            let encodings: [Int32] = [0, 1, -223, -308, -258, -257, -224]
+            // Prefer CopyRect (1) before Raw (0) so window dragging and scrolling move pixels in 16 bytes
+            let encodings: [Int32] = [1, 0, -223, -308, -258, -257, -224]
             guard writeAll(fd: sockFd, bytes: RfbWire.encodeSetEncodings(encodings)) else {
                 throw RfbError.ioClosed
             }

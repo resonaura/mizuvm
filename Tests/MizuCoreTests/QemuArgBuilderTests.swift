@@ -17,7 +17,7 @@ final class QemuArgBuilderTests: XCTestCase {
 
         XCTAssertTrue(spec.executablePath.hasSuffix("qemu-system-i386"))
         XCTAssertTrue(spec.arguments.contains("pentium"))
-        XCTAssertTrue(spec.arguments.contains("tcg,thread=single,tb-size=256"))
+        XCTAssertTrue(spec.arguments.contains("tcg,thread=single,tb-size=512"))
         XCTAssertTrue(spec.arguments.contains("cirrus-vga"))
         XCTAssertTrue(spec.arguments.contains("file=/tmp/win95.qcow2,format=qcow2,if=ide,index=0,cache=writeback,aio=threads"))
         XCTAssertTrue(spec.arguments.contains("sb16,audiodev=snd0"))
@@ -47,7 +47,14 @@ final class QemuArgBuilderTests: XCTestCase {
 
     func testXpExtraDriveArgs() throws {
         let preset = try XCTUnwrap(VMPreset.all.first { $0.id == "winxp" })
-        var config = preset.makeConfig("Windows XP", "/tmp/xp.qcow2", nil)
+        var config = preset.makeConfig(
+            name: "Windows XP",
+            diskPath: "/tmp/xp.qcow2",
+            isoPath: nil,
+            architecture: .x86_64,
+            useHypervisor: false,
+            useAero3D: false
+        )
         config.extraDrives = [VMExtraDrive(path: "/tmp/data.qcow2", bus: .ide, readOnly: false)]
         let builder = QemuArgBuilder()
         let spec = try builder.build(
@@ -58,9 +65,11 @@ final class QemuArgBuilderTests: XCTestCase {
             verifyDiskExists: false
         )
 
-        XCTAssertTrue(spec.arguments.contains("tcg,thread=multi,tb-size=256"))
+        XCTAssertTrue(spec.arguments.contains("tcg,thread=multi,tb-size=512"))
         XCTAssertTrue(spec.arguments.contains("file=/tmp/xp.qcow2,format=qcow2,if=ide,index=0,cache=writeback,aio=threads"))
-        XCTAssertTrue(spec.arguments.contains("file=/tmp/data.qcow2,format=qcow2,if=ide,index=1"))
+        XCTAssertTrue(spec.arguments.contains("file=/tmp/data.qcow2,format=qcow2,if=ide,index=1,cache=writeback,aio=threads"))
+        XCTAssertTrue(spec.arguments.contains("usb-ehci,id=ehci"))
+        XCTAssertTrue(spec.arguments.contains("base=localtime,clock=host,driftfix=slew"))
         XCTAssertTrue(spec.arguments.contains("ide-cd,drive=cd0,id=cdrom,bus=ide.1,unit=0"))
         XCTAssertTrue(spec.arguments.contains("qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"))
     }
@@ -77,7 +86,14 @@ final class QemuArgBuilderTests: XCTestCase {
         defer { try? fm.removeItem(atPath: fakeRoot) }
 
         let preset = try XCTUnwrap(VMPreset.all.first { $0.id == "vista-aero" })
-        let config = preset.makeConfig("Vista Aero", "/tmp/vista.qcow2", "/tmp/guest-tools.iso")
+        let config = preset.makeConfig(
+            name: "Vista Aero",
+            diskPath: "/tmp/vista.qcow2",
+            isoPath: "/tmp/guest-tools.iso",
+            architecture: .x86_64,
+            useHypervisor: false,
+            useAero3D: true
+        )
         let builder = QemuArgBuilder()
         let spec = try builder.build(
             config: config,
@@ -147,7 +163,8 @@ final class QemuArgBuilderTests: XCTestCase {
             verifyDiskExists: false
         )
         XCTAssertTrue(armSpec.arguments.contains("virt,highmem=on"))
-        XCTAssertTrue(armSpec.arguments.contains("qemu-xhci"))
+        XCTAssertTrue(armSpec.arguments.contains("qemu-xhci,id=xhci"))
+        XCTAssertTrue(armSpec.arguments.contains("usb-tablet,bus=xhci.0"))
         if VMArchitecture.hostArchitecture == .aarch64 {
             XCTAssertTrue(armSpec.arguments.contains("hvf"))
         }
