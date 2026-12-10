@@ -16,10 +16,10 @@ jobs:
         run: swift test
       - name: Run self-tests
         run: swift run MizuSelfTest
-      - name: Build release mizuVM.app bundle
+      - name: Build release MizuVM.app bundle
         run: ./scripts/bundle-app.sh
-      - name: Upload mizuVM.app artifact
+      - name: Upload MizuVM.app artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mizuVM-macos-arm64
-          path: build/mizuVM.app
+          name: MizuVM-macos-arm64
+          path: build/MizuVM.app

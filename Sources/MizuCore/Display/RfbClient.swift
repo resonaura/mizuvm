@@ -32,7 +32,7 @@ public final class RfbClient: @unchecked Sendable {
         let thread = Thread { [weak self] in
             self?.runLoop(retrySeconds: retrySeconds)
         }
-        thread.name = "mizuVM.RfbClient"
+        thread.name = "MizuVM.RfbClient"
         thread.qualityOfService = .userInteractive
         readerThread = thread
         stateLock.unlock()

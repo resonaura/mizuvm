@@ -74,7 +74,7 @@ struct ContentView: View {
             }
         }
         .alert(
-            "mizuVM",
+            "MizuVM",
             isPresented: Binding(
                 get: { model.errorMessage != nil },
                 set: { if !$0 { model.errorMessage = nil } }
@@ -119,7 +119,7 @@ struct ContentView: View {
             }
 
             VStack(spacing: 6) {
-                Text("Welcome to mizuVM")
+                Text("Welcome to MizuVM")
                     .font(.largeTitle.bold())
                 Text("Create a virtual machine or import an existing UTM bundle.")
                     .foregroundStyle(.secondary)

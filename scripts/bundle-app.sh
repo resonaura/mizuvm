@@ -4,28 +4,28 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-echo "==> Building mizuVM (release)..."
+echo "==> Building MizuVM (release)..."
 swift build -c release
 
-BIN="$ROOT/.build/release/mizuVM"
+BIN="$ROOT/.build/release/MizuVM"
 if [ ! -x "$BIN" ]; then
   echo "ERROR: Release binary not found at $BIN" >&2
   exit 1
 fi
 
-APP="$ROOT/build/mizuVM.app"
-rm -rf "$APP"
+APP="$ROOT/build/MizuVM.app"
+rm -rf "$ROOT/build/mizuVM.app" "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cp "$BIN" "$APP/Contents/MacOS/mizuVM"
-chmod +x "$APP/Contents/MacOS/mizuVM"
+cp "$BIN" "$APP/Contents/MacOS/MizuVM"
+chmod +x "$APP/Contents/MacOS/MizuVM"
 
 SDK_VERSION="$(xcrun --show-sdk-version 2>/dev/null || echo "15.0")"
 SDK_BUILD="$(xcrun --show-sdk-build-version 2>/dev/null || echo "")"
 if command -v vtool >/dev/null 2>&1; then
   echo "==> Stamping Mach-O LC_BUILD_VERSION SDK=${SDK_VERSION} (enables native macOS window chrome & traffic lights)..."
   vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace \
-    -output "$APP/Contents/MacOS/mizuVM" "$APP/Contents/MacOS/mizuVM"
+    -output "$APP/Contents/MacOS/MizuVM" "$APP/Contents/MacOS/MizuVM"
 fi
 
 echo "==> Copying bundled OS icons..."
@@ -35,12 +35,16 @@ if [ -d "$ROOT/.build/release/mizuvm_MizuApp.bundle" ]; then
   cp -R "$ROOT/.build/release/mizuvm_MizuApp.bundle" "$APP/Contents/Resources/"
 fi
 
-echo "==> Generating macOS AppIcon.icns..."
-ICONSET="$ROOT/build/AppIcon.iconset"
-rm -rf "$ICONSET"
-swift "$ROOT/scripts/make-icon.swift" "$ICONSET"
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
-rm -rf "$ICONSET"
+echo "==> Installing macOS AppIcon.icns..."
+if [ -f "$ROOT/icons/AppIcon.icns" ]; then
+  cp -f "$ROOT/icons/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+else
+  ICONSET="$ROOT/build/AppIcon.iconset"
+  rm -rf "$ICONSET"
+  swift "$ROOT/scripts/make-icon.swift" "$ICONSET"
+  iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+  rm -rf "$ICONSET"
+fi
 
 cat > "$APP/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -50,9 +54,9 @@ cat > "$APP/Contents/Info.plist" << EOF
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>mizuVM</string>
+    <string>MizuVM</string>
     <key>CFBundleExecutable</key>
-    <string>mizuVM</string>
+    <string>MizuVM</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
@@ -60,7 +64,7 @@ cat > "$APP/Contents/Info.plist" << EOF
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>mizuVM</string>
+    <string>MizuVM</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -93,8 +97,8 @@ cat > "$APP/Contents/Info.plist" << EOF
 </plist>
 EOF
 
-echo "==> Ad-hoc codesigning mizuVM.app..."
+echo "==> Ad-hoc codesigning MizuVM.app..."
 codesign --force --deep --sign - "$APP"
 
 echo "==> Built: $APP"
-ls -lh "$APP/Contents/MacOS/mizuVM" "$APP/Contents/Resources/AppIcon.icns"
+ls -lh "$APP/Contents/MacOS/MizuVM" "$APP/Contents/Resources/AppIcon.icns"

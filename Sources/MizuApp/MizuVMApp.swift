@@ -12,7 +12,7 @@ final class MizuAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.isAutomaticCustomizeTouchBarMenuItemEnabled = true
         NSApp.activate(ignoringOtherApps: true)
 
-        // Gracefully stop running QEMU children if mizuVM receives SIGTERM (e.g. pkill/restart)
+        // Gracefully stop running QEMU children if MizuVM receives SIGTERM (e.g. pkill/restart)
         signal(SIGTERM, SIG_IGN)
         let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         src.setEventHandler { [weak self] in
@@ -38,7 +38,7 @@ struct MizuVMApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup("mizuVM") {
+        WindowGroup("MizuVM") {
             ContentView()
                 .environmentObject(model)
                 .frame(minWidth: 940, minHeight: 620)

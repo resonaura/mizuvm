@@ -42,7 +42,7 @@ public enum VMDisplayMode: String, Codable, CaseIterable, Sendable, Identifiable
 
     public var label: String {
         switch self {
-        case .nativeWindow: return "mizuVM Native Window"
+        case .nativeWindow: return "MizuVM Native Window"
         case .externalWindow: return "External QEMU Window (SDL / Cocoa)"
         }
     }

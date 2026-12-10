@@ -8,7 +8,7 @@ let package = Package(
     ],
     products: [
         .library(name: "MizuCore", targets: ["MizuCore"]),
-        .executable(name: "mizuVM", targets: ["MizuApp"]),
+        .executable(name: "MizuVM", targets: ["MizuApp"]),
         .executable(name: "MizuSelfTest", targets: ["MizuSelfTest"]),
     ],
     targets: [

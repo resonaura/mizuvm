@@ -53,8 +53,8 @@ public struct RuntimeLocator: Sendable {
         candidates.append(contentsOf: [
             "\(home)/Downloads/aero-on-apple-silicon",
             "\(home)/mizuvm/aero-runtime",
-            "\(home)/Library/Application Support/mizuVM/aero-on-apple-silicon",
-            "/Applications/mizuVM.app/Contents/Resources/aero-on-apple-silicon",
+            "\(home)/Library/Application Support/MizuVM/aero-on-apple-silicon",
+            "/Applications/MizuVM.app/Contents/Resources/aero-on-apple-silicon",
         ])
 
         for root in candidates {
@@ -111,8 +111,8 @@ public struct RuntimeLocator: Sendable {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
         let dirs = [
-            "\(home)/Library/Application Support/mizuVM/drivers",
-            "\(home)/Library/Application Support/mizuVM/isos",
+            "\(home)/Library/Application Support/MizuVM/drivers",
+            "\(home)/Library/Application Support/MizuVM/isos",
             "\(home)/Downloads/aero-on-apple-silicon",
             "\(home)/Downloads/Haus-UTM-CDs",
             "\(home)/Downloads",

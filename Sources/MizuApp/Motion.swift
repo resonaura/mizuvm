@@ -1,7 +1,7 @@
 import MizuCore
 import SwiftUI
 
-/// Subtle, Apple HIG-aligned motion curves used consistently across mizuVM.
+/// Subtle, Apple HIG-aligned motion curves used consistently across MizuVM.
 enum MizuMotion {
     /// Crisp micro-interactions (hover controls, selection rings, status dots).
     static let quick = Animation.snappy(duration: 0.20, extraBounce: 0.0)

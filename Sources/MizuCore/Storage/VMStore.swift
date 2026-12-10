@@ -28,7 +28,12 @@ public final class VMStore: Sendable {
             let fm = FileManager.default
             let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.path
                 ?? "\(fm.homeDirectoryForCurrentUser.path)/Library/Application Support"
-            root = "\(appSupport)/mizuVM"
+            let preferred = "\(appSupport)/MizuVM"
+            let legacy = "\(appSupport)/mizuVM"
+            if !fm.fileExists(atPath: preferred) && fm.fileExists(atPath: legacy) {
+                try? fm.moveItem(atPath: legacy, toPath: preferred)
+            }
+            root = preferred
         }
         self.appSupportDir = root
         self.vmsFilePath = "\(root)/vms.json"
@@ -115,7 +120,7 @@ public final class VMStore: Sendable {
 
     public func createQcow2Disk(named name: String, sizeGB: Int, locator: RuntimeLocator = .shared) throws -> String {
         guard let qemuImg = locator.locateQemuImg() else {
-            throw NSError(domain: "mizuVM", code: 1, userInfo: [
+            throw NSError(domain: "MizuVM", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "qemu-img was not found. Install QEMU via Homebrew (`brew install qemu`)."
             ])
         }
@@ -134,7 +139,7 @@ public final class VMStore: Sendable {
         proc.waitUntilExit()
         if proc.terminationStatus != 0 {
             let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "qemu-img failed"
-            throw NSError(domain: "mizuVM", code: Int(proc.terminationStatus), userInfo: [NSLocalizedDescriptionKey: errText])
+            throw NSError(domain: "MizuVM", code: Int(proc.terminationStatus), userInfo: [NSLocalizedDescriptionKey: errText])
         }
         return path
     }
@@ -232,7 +237,7 @@ public final class VMStore: Sendable {
         proc.waitUntilExit()
         try? FileManager.default.removeItem(atPath: ppmPath)
         guard proc.terminationStatus == 0 else {
-            throw NSError(domain: "mizuVM", code: Int(proc.terminationStatus), userInfo: [
+            throw NSError(domain: "MizuVM", code: Int(proc.terminationStatus), userInfo: [
                 NSLocalizedDescriptionKey: "Failed converting QEMU screenshot PPM to PNG"
             ])
         }

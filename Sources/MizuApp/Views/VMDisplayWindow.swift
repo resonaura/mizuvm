@@ -44,7 +44,7 @@ struct VMDisplayWindow: View {
             }
         }
         .animation(reduceMotion ? nil : MizuMotion.smooth, value: isRunning)
-        .navigationTitle(vm?.name ?? "mizuVM Display")
+        .navigationTitle(vm?.name ?? "MizuVM Display")
         .frame(minWidth: 680, minHeight: 500)
         .toolbar {
             if let vm {

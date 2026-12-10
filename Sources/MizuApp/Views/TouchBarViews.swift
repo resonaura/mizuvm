@@ -1,7 +1,7 @@
 import MizuCore
 import SwiftUI
 
-/// Contextual Touch Bar for the main mizuVM management window.
+/// Contextual Touch Bar for the main MizuVM management window.
 /// Takes `model` via `@ObservedObject` explicitly because SwiftUI `.touchBar`
 /// hosts items in a separate AppKit NSTouchBar tree outside `@EnvironmentObject`.
 struct MainWindowTouchBar: View {

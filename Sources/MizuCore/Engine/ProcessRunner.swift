@@ -168,7 +168,7 @@ public actor ProcessRunner {
         ))
     }
 
-    /// Re-attaches to a surviving QEMU process from an earlier mizuVM session so the user
+    /// Re-attaches to a surviving QEMU process from an earlier MizuVM session so the user
     /// can reconnect to its display, shut it down, or force-stop it without disk lock errors.
     public func attachExternal(vmId: UUID, match: RunningQemuMatch) {
         if isRunning(vmId) { return }
