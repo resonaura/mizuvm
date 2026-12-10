@@ -23,11 +23,15 @@ final class VMDisplaySession: ObservableObject {
     @Published var fps = 0
     @Published var statusText = "Connecting to display…"
     @Published var isMouseCaptured = false
+    @Published var isAbsolutePointer: Bool
     @Published var scaleMode: DisplayScaleMode = .fit
+    @Published var lockAspectRatio: Bool = true
 
     /// Direct low-latency hook for `VMCanvasNSView` to paint straight onto its CALayer
     /// without forcing SwiftUI view hierarchy diffs at 60 FPS.
     var onFrameImage: ((CGImage) -> Void)?
+    /// Callback invoked whenever the user asks the window to snap cleanly to the guest aspect ratio.
+    var onFitWindowRequested: ((Bool) -> Void)?
     private(set) var latestImage: CGImage?
 
     private var client: RfbClient?
@@ -36,10 +40,11 @@ final class VMDisplaySession: ObservableObject {
     private var frameCounter = 0
     private var fpsWindowStart = CFAbsoluteTimeGetCurrent()
 
-    init(vmId: UUID, socketPath: String, dynamicResolution: Bool) {
+    init(vmId: UUID, socketPath: String, dynamicResolution: Bool, initialAbsolutePointer: Bool = true) {
         self.vmId = vmId
         self.socketPath = socketPath
         self.dynamicResolution = dynamicResolution
+        self.isAbsolutePointer = initialAbsolutePointer
     }
 
     func connect() {
@@ -97,6 +102,14 @@ final class VMDisplaySession: ObservableObject {
         client?.sendPointer(x: x, y: y, buttonMask: buttonMask)
     }
 
+    func sendRelativePointer(dx: Int, dy: Int, buttonMask: UInt8) {
+        client?.sendRelativePointer(dx: dx, dy: dy, buttonMask: buttonMask)
+    }
+
+    func requestFitWindowToGuest(native1x: Bool = false) {
+        onFitWindowRequested?(native1x)
+    }
+
     func scheduleGuestResize(width: Int, height: Int) {
         guard dynamicResolution else { return }
         let evenW = max(640, min(3840, (width / 2) * 2))
@@ -147,6 +160,12 @@ final class VMDisplaySession: ObservableObject {
                 guard let self else { return }
                 self.guestWidth = width
                 self.guestHeight = height
+            }
+
+        case .pointerModeChanged(let isAbsolute):
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isAbsolutePointer = isAbsolute
             }
 
         case .frame(let fb):

@@ -35,6 +35,13 @@ final class RfbClientTests: XCTestCase {
         XCTAssertEqual(resize[0], 251)
         XCTAssertEqual(RfbWire.readU16(resize, at: 2), 1280)
         XCTAssertEqual(RfbWire.readU16(resize, at: 4), 800)
+
+        let rel = RfbWire.encodeRelativePointerEvent(dx: -12, dy: 9, buttonMask: 0x01)
+        XCTAssertEqual(rel.count, 6)
+        XCTAssertEqual(rel[0], 5)
+        XCTAssertEqual(rel[1], 1)
+        XCTAssertEqual(RfbWire.readU16(rel, at: 2), UInt16(0x7FFF - 12))
+        XCTAssertEqual(RfbWire.readU16(rel, at: 4), UInt16(0x7FFF + 9))
     }
 
     func testLiveLoopbackRfbHandshakeAndFrame() async throws {
@@ -92,13 +99,14 @@ final class RfbClientTests: XCTestCase {
             serverInit.append(contentsOf: [0, 0, 0, 4, 0x54, 0x65, 0x73, 0x74])
             send(serverInit)
 
-            // Read SetPixelFormat (20), SetEncodings (4 + 6*4 = 28), FBUpdateReq (10)
+            // Read SetPixelFormat (20), SetEncodings (4 + 7*4 = 32), FBUpdateReq (10)
             recvExact(20)
-            recvExact(28)
+            recvExact(32)
             recvExact(10)
 
-            // Send 1 FramebufferUpdate with 2x2 raw BGRA rect at (0,0) = blue pixels
-            var fbu: [UInt8] = [0, 0, 0, 1] // msg 0, pad, 1 rect
+            // Send 2 rects: PointerTypeChange (-257, rx=0 -> relative) + 2x2 raw BGRA rect at (0,0)
+            var fbu: [UInt8] = [0, 0, 0, 2] // msg 0, pad, 2 rects
+            fbu.append(contentsOf: [0, 0, 0, 0, 0, 4, 0, 4, 0xFF, 0xFF, 0xFE, 0xFF]) // enc=-257, rx=0
             fbu.append(contentsOf: [0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0]) // x=0,y=0,w=2,h=2,enc=0
             for _ in 0..<4 { fbu.append(contentsOf: [0xFF, 0x80, 0x10, 0x00]) }
             send(fbu)
@@ -106,9 +114,15 @@ final class RfbClientTests: XCTestCase {
         }
 
         let gotFrame = LockedBox<RfbFramebuffer?>(nil)
+        let gotAbsMode = LockedBox<Bool?>(nil)
         let client = RfbClient(socketPath: sockPath) { event in
-            if case .frame(let fb) = event {
+            switch event {
+            case .frame(let fb):
                 gotFrame.set(fb)
+            case .pointerModeChanged(let isAbs):
+                gotAbsMode.set(isAbs)
+            default:
+                break
             }
         }
         client.start(retrySeconds: 3.0)
@@ -121,6 +135,7 @@ final class RfbClientTests: XCTestCase {
         await serverTask.value
 
         let fb = try XCTUnwrap(gotFrame.get())
+        XCTAssertEqual(gotAbsMode.get(), false)
         XCTAssertEqual(fb.width, 4)
         XCTAssertEqual(fb.height, 4)
         XCTAssertEqual(fb.pixels[0], 0xFF)

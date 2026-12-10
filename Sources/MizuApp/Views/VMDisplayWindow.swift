@@ -45,7 +45,7 @@ struct VMDisplayWindow: View {
         }
         .animation(reduceMotion ? nil : MizuMotion.smooth, value: isRunning)
         .navigationTitle(vm?.name ?? "MizuVM Display")
-        .frame(minWidth: 680, minHeight: 500)
+        .frame(minWidth: 480, minHeight: 360)
         .toolbar {
             if let vm {
                 toolbarContent(for: vm)
@@ -61,10 +61,8 @@ struct VMDisplayWindow: View {
     @ToolbarContentBuilder
     private func toolbarContent(for vm: VMConfig) -> some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            if let session, session.isConnected {
-                Text("\(session.guestWidth)×\(session.guestHeight)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+            if let session {
+                VMDisplayToolbarStatus(session: session)
             }
         }
 
@@ -110,45 +108,7 @@ struct VMDisplayWindow: View {
             cdMenu(for: vm)
 
             if let session {
-                Button {
-                    session.isMouseCaptured.toggle()
-                } label: {
-                    Label(
-                        session.isMouseCaptured ? "Release Mouse (⌃⌥)" : "Capture Mouse",
-                        systemImage: session.isMouseCaptured ? "cursorarrow.click.badge.clock" : "cursorarrow.motionlines"
-                    )
-                }
-                .disabled(!session.isConnected)
-                .help("Capture or Release Mouse (⌃⌥)")
-
-                Menu {
-                    Picker("Scaling", selection: Binding(
-                        get: { session.scaleMode },
-                        set: { session.scaleMode = $0 }
-                    )) {
-                        ForEach(DisplayScaleMode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    if vm.dynamicResolution {
-                        Divider()
-                        Button("Match Window Resolution") {
-                            if let win = NSApp.keyWindow {
-                                let size = win.contentLayoutRect.size
-                                session.requestExactGuestResize(width: Int(size.width), height: Int(size.height))
-                            }
-                        }
-                    }
-                    Divider()
-                    Button("Send Clipboard to Guest") {
-                        session.sendHostClipboardToGuest()
-                        model.showToast("Sent clipboard text to guest")
-                    }
-                } label: {
-                    Label("Display", systemImage: "aspectratio")
-                }
-                .disabled(!session.isConnected)
-                .help("Display Scaling & Resolution")
+                VMDisplayToolbarSessionControls(vm: vm, session: session, model: model)
             }
 
             Button {
@@ -279,5 +239,73 @@ private struct VMDisplayCanvasContainer: View {
         }
         .animation(reduceMotion ? nil : MizuMotion.smooth, value: session.isConnected)
         .animation(reduceMotion ? nil : MizuMotion.quick, value: session.isMouseCaptured)
+    }
+}
+
+private struct VMDisplayToolbarStatus: View {
+    @ObservedObject var session: VMDisplaySession
+
+    var body: some View {
+        if session.isConnected {
+            HStack(spacing: 6) {
+                Text("\(session.guestWidth)×\(session.guestHeight)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if !session.isAbsolutePointer && !session.isMouseCaptured {
+                    Text("• Click to capture")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+    }
+}
+
+private struct VMDisplayToolbarSessionControls: View {
+    let vm: VMConfig
+    @ObservedObject var session: VMDisplaySession
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Button {
+            session.isMouseCaptured.toggle()
+        } label: {
+            Label(
+                session.isMouseCaptured ? "Release Mouse (⌃⌥)" : "Capture Mouse",
+                systemImage: session.isMouseCaptured ? "cursorarrow.click.badge.clock" : "cursorarrow.motionlines"
+            )
+        }
+        .disabled(!session.isConnected)
+        .help("Capture or Release Mouse (⌃⌥)")
+
+        Menu {
+            Picker("Scaling", selection: $session.scaleMode) {
+                ForEach(DisplayScaleMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            Toggle("Lock Aspect Ratio", isOn: $session.lockAspectRatio)
+            Button("Fit Window to Guest (1:1)") {
+                session.requestFitWindowToGuest(native1x: true)
+            }
+            if vm.dynamicResolution {
+                Divider()
+                Button("Match Window Resolution") {
+                    if let win = NSApp.keyWindow {
+                        let size = win.contentLayoutRect.size
+                        session.requestExactGuestResize(width: Int(size.width), height: Int(size.height))
+                    }
+                }
+            }
+            Divider()
+            Button("Send Clipboard to Guest") {
+                session.sendHostClipboardToGuest()
+                model.showToast("Sent clipboard text to guest")
+            }
+        } label: {
+            Label("Display", systemImage: "aspectratio")
+        }
+        .disabled(!session.isConnected)
+        .help("Display Scaling & Resolution")
     }
 }

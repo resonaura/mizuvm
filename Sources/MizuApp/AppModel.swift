@@ -331,7 +331,8 @@ final class AppModel: ObservableObject {
                 let session = VMDisplaySession(
                     vmId: id,
                     socketPath: vncPath,
-                    dynamicResolution: config.dynamicResolution
+                    dynamicResolution: config.dynamicResolution,
+                    initialAbsolutePointer: config.usbTablet
                 )
                 displaySessions[id] = session
                 openDisplayWindowAction?(id)
@@ -401,7 +402,12 @@ final class AppModel: ObservableObject {
                 if let existing = displaySessions[event.vmId] {
                     existing.connect()
                 } else if let cfg = vms.first(where: { $0.id == event.vmId }) {
-                    let session = VMDisplaySession(vmId: event.vmId, socketPath: vnc, dynamicResolution: cfg.dynamicResolution)
+                    let session = VMDisplaySession(
+                        vmId: event.vmId,
+                        socketPath: vnc,
+                        dynamicResolution: cfg.dynamicResolution,
+                        initialAbsolutePointer: cfg.usbTablet
+                    )
                     displaySessions[event.vmId] = session
                     session.connect()
                 }

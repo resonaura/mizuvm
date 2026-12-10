@@ -213,11 +213,8 @@ struct MizuSelfTestRunner {
         try assertEq(snaps[1].vmSize, "76.3 MiB")
     }
 
-    static func testLiveUnixSocketQmp() async throws {
-        let sockPath = "/tmp/mizuvm-qmp-self-\(getpid()).sock"
+    static func bindUnixServer(at sockPath: String) throws -> Int32 {
         try? FileManager.default.removeItem(atPath: sockPath)
-        defer { try? FileManager.default.removeItem(atPath: sockPath) }
-
         let serverFd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         try assertTrue(serverFd >= 0, "socket failed")
         var addr = sockaddr_un()
@@ -235,6 +232,13 @@ struct MizuSelfTestRunner {
         }
         try assertEq(bindRes, 0, "bind failed")
         try assertEq(Darwin.listen(serverFd, 1), 0, "listen failed")
+        return serverFd
+    }
+
+    static func testLiveUnixSocketQmp() async throws {
+        let sockPath = "/tmp/mizuvm-qmp-self-\(getpid()).sock"
+        defer { try? FileManager.default.removeItem(atPath: sockPath) }
+        let serverFd = try bindUnixServer(at: sockPath)
 
         let serverTask = Task.detached { () -> [String] in
             defer { Darwin.close(serverFd) }
@@ -299,30 +303,18 @@ struct MizuSelfTestRunner {
         let resize = RfbWire.encodeSetDesktopSize(width: 1280, height: 800)
         try assertEq(resize.count, 24)
         try assertEq(resize[0], 251)
+        let rel = RfbWire.encodeRelativePointerEvent(dx: -12, dy: 9, buttonMask: 0x01)
+        try assertEq(rel.count, 6)
+        try assertEq(rel[0], 5)
+        try assertEq(rel[1], 1)
+        try assertEq(RfbWire.readU16(rel, at: 2), UInt16(0x7FFF - 12))
+        try assertEq(RfbWire.readU16(rel, at: 4), UInt16(0x7FFF + 9))
     }
 
     static func testLiveRfbLoopback() async throws {
         let sockPath = "/tmp/mizuvm-rfb-self-\(getpid()).vnc"
-        try? FileManager.default.removeItem(atPath: sockPath)
         defer { try? FileManager.default.removeItem(atPath: sockPath) }
-
-        let serverFd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-        try assertTrue(serverFd >= 0, "rfb socket failed")
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(sockPath.utf8CString)
-        withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
-            ptr.withMemoryRebound(to: CChar.self, capacity: bytes.count) { dest in
-                for i in 0..<bytes.count { dest[i] = bytes[i] }
-            }
-        }
-        let bindRes = withUnsafePointer(to: &addr) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(serverFd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-        }
-        try assertEq(bindRes, 0, "rfb bind failed")
-        try assertEq(Darwin.listen(serverFd, 1), 0, "rfb listen failed")
+        let serverFd = try bindUnixServer(at: sockPath)
 
         let serverTask = Task.detached {
             defer { Darwin.close(serverFd) }
@@ -351,9 +343,12 @@ struct MizuSelfTestRunner {
             serverInit.append(contentsOf: [0, 0, 0, 4, 0x54, 0x65, 0x73, 0x74])
             send(serverInit)
             recvExact(20)
-            recvExact(28)
+            recvExact(32)
             recvExact(10)
-            var fbu: [UInt8] = [0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0]
+            // Send 2 rects: PointerTypeChange (-257, rx=0 -> relative) + 2x2 raw BGRA rect
+            var fbu: [UInt8] = [0, 0, 0, 2]
+            fbu.append(contentsOf: [0, 0, 0, 0, 0, 4, 0, 4, 0xFF, 0xFF, 0xFE, 0xFF]) // enc=-257, rx=0
+            fbu.append(contentsOf: [0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0])
             for _ in 0..<4 { fbu.append(contentsOf: [0xFF, 0x80, 0x10, 0x00]) }
             send(fbu)
             try? await Task.sleep(for: .milliseconds(200))
@@ -362,21 +357,29 @@ struct MizuSelfTestRunner {
         final class FrameBox: @unchecked Sendable {
             private let lock = NSLock()
             var fb: RfbFramebuffer?
+            var absMode: Bool?
             func set(_ v: RfbFramebuffer) { lock.lock(); fb = v; lock.unlock() }
-            func get() -> RfbFramebuffer? { lock.lock(); defer { lock.unlock() }; return fb }
+            func setMode(_ a: Bool) { lock.lock(); absMode = a; lock.unlock() }
+            func get() -> (RfbFramebuffer?, Bool?) { lock.lock(); defer { lock.unlock() }; return (fb, absMode) }
         }
         let box = FrameBox()
         let client = RfbClient(socketPath: sockPath) { event in
-            if case .frame(let fb) = event { box.set(fb) }
+            switch event {
+            case .frame(let fb): box.set(fb)
+            case .pointerModeChanged(let isAbs): box.setMode(isAbs)
+            default: break
+            }
         }
         client.start(retrySeconds: 3.0)
         for _ in 0..<40 {
-            if box.get() != nil { break }
+            if box.get().0 != nil { break }
             try await Task.sleep(for: .milliseconds(50))
         }
         client.stop()
         await serverTask.value
-        guard let fb = box.get() else { throw AssertionFailure(description: "No RFB frame received") }
+        let (maybeFb, absMode) = box.get()
+        guard let fb = maybeFb else { throw AssertionFailure(description: "No RFB frame received") }
+        try assertEq(absMode, false)
         try assertEq(fb.width, 4)
         try assertEq(fb.height, 4)
         try assertEq(fb.pixels[0], 0xFF)
@@ -388,26 +391,8 @@ struct MizuSelfTestRunner {
         try assertTrue(!QmpClient(socketPath: "/tmp/mizuvm-does-not-exist-\(getpid()).sock", timeoutSeconds: 1).isReachable(), "missing socket must not be reachable")
 
         let sockPath = "/tmp/mizuvm-reach-\(getpid()).sock"
-        try? FileManager.default.removeItem(atPath: sockPath)
         defer { try? FileManager.default.removeItem(atPath: sockPath) }
-
-        let serverFd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-        try assertTrue(serverFd >= 0, "socket failed")
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(sockPath.utf8CString)
-        withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
-            ptr.withMemoryRebound(to: CChar.self, capacity: bytes.count) { dest in
-                for i in 0..<bytes.count { dest[i] = bytes[i] }
-            }
-        }
-        let bindRes = withUnsafePointer(to: &addr) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(serverFd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-        }
-        try assertEq(bindRes, 0, "bind failed")
-        try assertEq(Darwin.listen(serverFd, 1), 0, "listen failed")
+        let serverFd = try bindUnixServer(at: sockPath)
 
         let serverTask = Task.detached {
             defer { Darwin.close(serverFd) }

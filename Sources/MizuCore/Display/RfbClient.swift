@@ -14,6 +14,8 @@ public final class RfbClient: @unchecked Sendable {
     private var stopped = false
     private var supportsExtendedKeyEvent = false
     private var supportsExtendedDesktopSize = false
+    private var supportsPointerTypeChange = false
+    private var serverAbsolutePointer = true
     private var desktopWidth = 0
     private var desktopHeight = 0
     private var readerThread: Thread?
@@ -96,6 +98,25 @@ public final class RfbClient: @unchecked Sendable {
         _ = writeAll(fd: curFd, bytes: RfbWire.encodePointerEvent(x: cx, y: cy, buttonMask: buttonMask))
     }
 
+    /// Sends a relative motion delta using QEMU's `-257` pointer-type-change protocol (`0x7FFF + delta`).
+    public func sendRelativePointer(dx: Int, dy: Int, buttonMask: UInt8) {
+        stateLock.lock()
+        let curFd = fd
+        let supportsRel = supportsPointerTypeChange
+        let w = desktopWidth
+        let h = desktopHeight
+        stateLock.unlock()
+        guard curFd >= 0 else { return }
+
+        if supportsRel {
+            _ = writeAll(fd: curFd, bytes: RfbWire.encodeRelativePointerEvent(dx: dx, dy: dy, buttonMask: buttonMask))
+        } else if w > 0, h > 0 {
+            let cx = UInt16(clamping: max(0, min(w - 1, w / 2 + dx)))
+            let cy = UInt16(clamping: max(0, min(h - 1, h / 2 + dy)))
+            _ = writeAll(fd: curFd, bytes: RfbWire.encodePointerEvent(x: cx, y: cy, buttonMask: buttonMask))
+        }
+    }
+
     public func sendSetDesktopSize(width: Int, height: Int) {
         stateLock.lock()
         let curFd = fd
@@ -147,7 +168,7 @@ public final class RfbClient: @unchecked Sendable {
             guard writeAll(fd: sockFd, bytes: RfbWire.encodeSetPixelFormatBGRA32()) else {
                 throw RfbError.ioClosed
             }
-            let encodings: [Int32] = [0, 1, -223, -308, -258, -224]
+            let encodings: [Int32] = [0, 1, -223, -308, -258, -257, -224]
             guard writeAll(fd: sockFd, bytes: RfbWire.encodeSetEncodings(encodings)) else {
                 throw RfbError.ioClosed
             }
@@ -248,6 +269,13 @@ public final class RfbClient: @unchecked Sendable {
                 stateLock.lock()
                 supportsExtendedKeyEvent = true
                 stateLock.unlock()
+            } else if enc == -257 {
+                let isAbs = (rx != 0)
+                stateLock.lock()
+                supportsPointerTypeChange = true
+                serverAbsolutePointer = isAbs
+                stateLock.unlock()
+                onEvent(.pointerModeChanged(isAbsolute: isAbs))
             } else if enc == -223 {
                 resizeBuffer(newW: max(1, rw), newH: max(1, rh), framebuffer: &framebuffer, fbWidth: &fbWidth, fbHeight: &fbHeight)
                 needsFullRefresh = true

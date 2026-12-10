@@ -18,6 +18,7 @@ public enum RfbEvent: Sendable {
     case connected(width: Int, height: Int, serverName: String)
     case frame(RfbFramebuffer)
     case resized(width: Int, height: Int)
+    case pointerModeChanged(isAbsolute: Bool)
     case serverClipboard(String)
     case bell
     case disconnected(reason: String?)
@@ -113,6 +114,16 @@ public enum RfbWire {
             UInt8(x >> 8), UInt8(x & 0xFF),
             UInt8(y >> 8), UInt8(y & 0xFF),
         ]
+    }
+
+    /// Encodes a QEMU RFB `-257` (`VNC_ENCODING_POINTER_TYPE_CHANGE`) relative pointer delta
+    /// using QEMU's `0x7FFF` origin offset (`ui/vnc.c`: `x - 0x7FFF`, `y - 0x7FFF`).
+    public static func encodeRelativePointerEvent(dx: Int, dy: Int, buttonMask: UInt8) -> [UInt8] {
+        let clampedDx = max(-0x7FFE, min(0x7FFF, dx))
+        let clampedDy = max(-0x7FFE, min(0x7FFF, dy))
+        let px = UInt16(clamping: 0x7FFF + clampedDx)
+        let py = UInt16(clamping: 0x7FFF + clampedDy)
+        return encodePointerEvent(x: px, y: py, buttonMask: buttonMask)
     }
 
     public static func encodeSetDesktopSize(width: UInt16, height: UInt16) -> [UInt8] {
