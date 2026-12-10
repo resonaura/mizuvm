@@ -27,8 +27,8 @@ private final class NewVMFormState: ObservableObject {
     @Published var isCreating: Bool = false
 
     enum DiskMode: String, CaseIterable, Identifiable {
-        case createNew = "Create New qcow2 Disk"
-        case useExisting = "Use Existing Disk Image"
+        case createNew = "Create New Disk"
+        case useExisting = "Use Existing Image"
         var id: String { rawValue }
     }
 
@@ -83,20 +83,43 @@ struct NewVMSheet: View {
             : "Intel Mac (x86_64 HVF)"
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            headerBar
-            Divider()
-
-            Form {
-                executionModeSection
-                presetSection
-                storageSection
-                mediaSection
-            }
-            .mizuGroupedForm()
+    private var executionModeDescription: String {
+        switch form.executionMode {
+        case .virtualize:
+            return VMArchitecture.hostArchitecture == .aarch64
+                ? "Native Apple Hypervisor speed for ARM64 operating systems (Windows 10/11 ARM, Linux)."
+                : "Native Apple Hypervisor speed for x86/x86_64 operating systems (Windows 3.11–11, Linux)."
+        case .emulate:
+            return "QEMU TCG with optional Aero 3D Metal acceleration for any CPU architecture (Windows 3.11–11, Linux)."
         }
-        .frame(width: 640, height: 610)
+    }
+
+    var body: some View {
+        Form {
+            executionModeSection
+            presetSection
+            storageSection
+            mediaSection
+        }
+        .mizuGroupedForm()
+        .frame(width: 580, height: 560)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", role: .cancel) {
+                    dismiss()
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(form.isCreating ? "Creating…" : "Create VM") {
+                    createVM()
+                }
+                .disabled(
+                    form.isCreating
+                        || form.name.trimmingCharacters(in: .whitespaces).isEmpty
+                        || (form.diskMode == .useExisting && form.existingDiskPath.isEmpty)
+                )
+            }
+        }
         .onAppear {
             form.applyPresetDefaults(
                 aeroAvailable: model.aeroRuntime != nil,
@@ -115,133 +138,46 @@ struct NewVMSheet: View {
         }
     }
 
-    private var headerBar: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("New Virtual Machine")
-                    .font(.title3.bold())
-                Text("Host: \(hostSummary)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Cancel") { dismiss() }
-                .mizuGlassButton()
-                .keyboardShortcut(.cancelAction)
-            Button(form.isCreating ? "Creating…" : "Create VM") {
-                createVM()
-            }
-            .mizuGlassButton()
-            .disabled(
-                form.isCreating
-                    || form.name.trimmingCharacters(in: .whitespaces).isEmpty
-                    || (form.diskMode == .useExisting && form.existingDiskPath.isEmpty)
-            )
-            .keyboardShortcut(.defaultAction)
-        }
-        .padding(16)
-    }
-
     private var executionModeSection: some View {
-        Section("Execution Mode") {
-            HStack(spacing: 12) {
-                modeCard(
-                    mode: .virtualize,
-                    symbol: "bolt.fill",
-                    title: "Virtualize",
-                    detail: VMArchitecture.hostArchitecture == .aarch64
-                        ? "Native Apple Hypervisor (ARM64 — Win 10/11 ARM, Linux)"
-                        : "Native Apple Hypervisor (x86/x64 — Win 3.11–11, Linux)"
-                )
-                modeCard(
-                    mode: .emulate,
-                    symbol: "cpu",
-                    title: "Emulate",
-                    detail: "QEMU TCG + Aero 3D Metal for any architecture (Win 3.11–11)"
-                )
-            }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private func modeCard(mode: VMExecutionMode, symbol: String, title: String, detail: String) -> some View {
-        let selected = form.executionMode == mode
-        return Button {
-            guard form.executionMode != mode else { return }
-            form.executionMode = mode
-            if !form.filteredPresets.contains(where: { $0.id == form.selectedPresetId }),
-               let first = form.filteredPresets.first {
-                form.selectedPresetId = first.id
-            }
-            form.applyPresetDefaults(
-                aeroAvailable: model.aeroRuntime != nil,
-                recommendedDriverISO: model.store.recommendedDriverISO(for: form.selectedPreset.osFamily)
-            )
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Image(systemName: symbol)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(selected ? .primary : .secondary)
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    if selected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.primary)
-                    }
+        Section {
+            Picker("Mode", selection: $form.executionMode) {
+                ForEach(VMExecutionMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
                 }
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MizuColors.quaternaryFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(selected ? Color.primary : Color(nsColor: .separatorColor), lineWidth: selected ? 1.5 : 0.75)
-            )
+            .pickerStyle(.segmented)
+            .mizuOnChange(of: form.executionMode) { _ in
+                if !form.filteredPresets.contains(where: { $0.id == form.selectedPresetId }),
+                   let first = form.filteredPresets.first {
+                    form.selectedPresetId = first.id
+                }
+                form.applyPresetDefaults(
+                    aeroAvailable: model.aeroRuntime != nil,
+                    recommendedDriverISO: model.store.recommendedDriverISO(for: form.selectedPreset.osFamily)
+                )
+            }
+
+            MizuLabeledValue("Host", value: hostSummary)
+        } header: {
+            Text("Execution Mode")
+        } footer: {
+            Text(executionModeDescription)
         }
-        .buttonStyle(.plain)
     }
 
     private var presetSection: some View {
-        Section("Operating System & Architecture") {
-            HStack(spacing: 12) {
-                Button {
-                    form.showingIconPicker = true
-                } label: {
-                    OSIconView(
-                        iconName: form.customIconName ?? form.selectedPreset.osFamily.defaultIconName,
-                        fallbackSymbol: form.selectedPreset.osFamily.sfSymbol,
-                        size: 46,
-                        showGlassBackdrop: true
-                    )
+        Section {
+            Picker("Operating System", selection: $form.selectedPresetId) {
+                ForEach(form.filteredPresets) { preset in
+                    Text(preset.title).tag(preset.id)
                 }
-                .buttonStyle(.plain)
-                .help("Choose Icon…")
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Picker("Operating System", selection: $form.selectedPresetId) {
-                        ForEach(form.filteredPresets) { preset in
-                            Text(preset.title).tag(preset.id)
-                        }
-                    }
-                    .mizuOnChange(of: form.selectedPresetId) { _ in
-                        form.selectedISOPath = ""
-                        form.applyPresetDefaults(
-                            aeroAvailable: model.aeroRuntime != nil,
-                            recommendedDriverISO: model.store.recommendedDriverISO(for: form.selectedPreset.osFamily)
-                        )
-                    }
-                    Text(form.selectedPreset.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            }
+            .mizuOnChange(of: form.selectedPresetId) { _ in
+                form.selectedISOPath = ""
+                form.applyPresetDefaults(
+                    aeroAvailable: model.aeroRuntime != nil,
+                    recommendedDriverISO: model.store.recommendedDriverISO(for: form.selectedPreset.osFamily)
+                )
             }
 
             if form.availableArchitectures.count > 1 {
@@ -263,17 +199,30 @@ struct NewVMSheet: View {
 
             TextField("VM Name", text: $form.name)
 
-            if form.selectedPreset.supportsAero3D && form.architecture != .aarch64 && form.executionMode == .emulate {
-                Toggle("Hardware 3D Acceleration (Aero Metal VMVGA)", isOn: $form.useAero3D)
-                    .disabled(model.aeroRuntime == nil)
-                if model.aeroRuntime == nil {
-                    Text("Install aero-on-apple-silicon runtime to enable Metal 3D acceleration; Standard QEMU will be used.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            MizuLabeledContent("Icon") {
+                HStack(spacing: 10) {
+                    OSIconView(
+                        iconName: form.customIconName ?? form.selectedPreset.osFamily.defaultIconName,
+                        fallbackSymbol: form.selectedPreset.osFamily.sfSymbol,
+                        size: 26,
+                        showGlassBackdrop: false
+                    )
+                    Button("Choose…") {
+                        form.showingIconPicker = true
+                    }
                 }
             }
 
-            Toggle("UEFI Firmware (EDK2 — Windows 10/11 & ARM64)", isOn: $form.useUEFI)
+            if form.selectedPreset.supportsAero3D && form.architecture != .aarch64 && form.executionMode == .emulate {
+                Toggle("Hardware 3D Acceleration (Aero Metal VMVGA)", isOn: $form.useAero3D)
+                    .disabled(model.aeroRuntime == nil)
+            }
+
+            Toggle("UEFI Firmware (EDK2)", isOn: $form.useUEFI)
+        } header: {
+            Text("Operating System & Architecture")
+        } footer: {
+            Text(form.selectedPreset.subtitle)
         }
     }
 
@@ -290,7 +239,7 @@ struct NewVMSheet: View {
                 Stepper("Virtual Size: \(form.diskSizeGB) GB (thin qcow2)", value: $form.diskSizeGB, in: 1...512)
             } else {
                 HStack {
-                    TextField("Path to .qcow2 or .img", text: $form.existingDiskPath)
+                    TextField("Disk Image Path", text: $form.existingDiskPath, prompt: Text("/path/to/disk.qcow2"))
                     Button("Browse…") {
                         if let path = FilePicker.pickFile(title: "Choose Disk Image", extensions: ["qcow2", "img", "raw"]) {
                             form.existingDiskPath = path
@@ -304,13 +253,14 @@ struct NewVMSheet: View {
     private var mediaSection: some View {
         Section("Installer / Driver Media (Optional)") {
             HStack {
-                TextField("CD / DVD ISO Path", text: $form.selectedISOPath)
+                TextField("CD / DVD ISO", text: $form.selectedISOPath, prompt: Text("Optional .iso image"))
                 if !model.discoveredISOs.isEmpty {
                     Menu("Quick Pick") {
                         ForEach(model.discoveredISOs) { iso in
                             Button(iso.name) { form.selectedISOPath = iso.path }
                         }
                     }
+                    .fixedSize()
                 }
                 Button("Browse…") {
                     if let path = FilePicker.pickFile(title: "Choose ISO Image", extensions: ["iso"]) {
@@ -322,7 +272,7 @@ struct NewVMSheet: View {
 
             if form.selectedPreset.osFamily.isWin9xOrDOS || form.selectedPreset.osFamily == .windowsNT4 {
                 HStack {
-                    TextField("Floppy Image (.img / .flp)", text: $form.selectedFloppyPath)
+                    TextField("Floppy Image", text: $form.selectedFloppyPath, prompt: Text("Optional .img / .flp"))
                     Button("Browse…") {
                         if let path = FilePicker.pickFile(title: "Choose Floppy Image", extensions: ["img", "flp", "ima", "qcow2"]) {
                             form.selectedFloppyPath = path

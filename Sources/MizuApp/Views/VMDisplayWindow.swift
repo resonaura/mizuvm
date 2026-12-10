@@ -164,7 +164,7 @@ struct VMDisplayWindow: View {
                 iconName: vm.effectiveIconName,
                 fallbackSymbol: vm.osFamily.sfSymbol,
                 size: 56,
-                showGlassBackdrop: true
+                showGlassBackdrop: false
             )
             Text("\(vm.name) is powered off")
                 .font(.title3.weight(.semibold))

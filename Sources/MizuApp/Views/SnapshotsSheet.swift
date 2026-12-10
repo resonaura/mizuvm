@@ -23,58 +23,34 @@ struct SnapshotsSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Snapshots — \(vm.name)")
-                        .font(.title3.bold())
-                    Text("Live QEMU qcow2 snapshots via QMP")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        Form {
+            Section {
+                HStack {
+                    TextField("Snapshot Name", text: $ui.newTag, prompt: Text("e.g. clean-aero"))
+                    Button("Save Snapshot") {
+                        save()
+                    }
+                    .disabled(ui.busy || socketPath == nil || ui.newTag.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                Spacer()
-                Button {
-                    refresh()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
+            } header: {
+                Text("New Snapshot — \(vm.name)")
+            } footer: {
+                if let statusText = ui.statusText {
+                    Text(statusText)
+                } else {
+                    Text("Live QEMU qcow2 snapshots via QMP.")
                 }
-                .disabled(ui.busy || socketPath == nil)
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(16)
-
-            Divider()
-
-            HStack(spacing: 10) {
-                TextField("Snapshot name (e.g. clean-aero)", text: $ui.newTag)
-                    .textFieldStyle(.roundedBorder)
-                Button("Save Snapshot") {
-                    save()
-                }
-                .mizuGlassButton()
-                .disabled(ui.busy || socketPath == nil || ui.newTag.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(14)
-
-            if let statusText = ui.statusText {
-                Text(statusText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 6)
             }
 
-            List {
+            Section("Saved Snapshots") {
                 if ui.snapshots.isEmpty {
-                    Text(socketPath == nil ? "Start the VM to manage live snapshots." : "No snapshots saved on this disk yet.")
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 20)
+                    emptySnapshotsRow
                 } else {
                     ForEach(ui.snapshots) { snap in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(snap.tag)
-                                    .font(.body.weight(.semibold))
+                                    .font(.body.weight(.medium))
                                 Text("ID \(snap.id) • \(snap.vmSize) • \(snap.date)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -83,7 +59,6 @@ struct SnapshotsSheet: View {
                             Button("Restore") {
                                 restore(snap.tag)
                             }
-                            .buttonStyle(.bordered)
                             .controlSize(.small)
                             .disabled(ui.busy)
 
@@ -92,17 +67,52 @@ struct SnapshotsSheet: View {
                             } label: {
                                 Image(systemName: "trash")
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.borderless)
                             .disabled(ui.busy)
                         }
-                        .padding(.vertical, 4)
                     }
                 }
             }
         }
-        .frame(width: 540, height: 420)
+        .mizuGroupedForm()
+        .frame(width: 520, height: 400)
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    refresh()
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .disabled(ui.busy || socketPath == nil)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    dismiss()
+                }
+            }
+        }
         .onAppear {
             refresh()
+        }
+    }
+
+    @ViewBuilder
+    private var emptySnapshotsRow: some View {
+        let message = socketPath == nil
+            ? "Start the VM to manage live snapshots."
+            : "No snapshots saved on this disk yet."
+        if #available(macOS 14.0, *) {
+            ContentUnavailableView(
+                "No Snapshots",
+                systemImage: "clock.arrow.circlepath",
+                description: Text(message)
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+        } else {
+            Text(message)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 12)
         }
     }
 

@@ -51,7 +51,6 @@ struct IconPickerSheet: View {
         let all = OSIconStore.shared.availableIconNames
         let q = ui.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if q.isEmpty {
-            // Put featured icons first, then the rest alphabetically
             let featured = OSIconStore.featuredIconNames.filter { all.contains($0) }
             let featuredSet = Set(featured)
             let rest = all.filter { !featuredSet.contains($0) }
@@ -62,32 +61,24 @@ struct IconPickerSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider()
             previewAndActions
             Divider()
             iconGrid
         }
-        .frame(width: 600, height: 520)
-    }
-
-    private var header: some View {
-        HStack {
-            Text("Icon — \(title)")
-                .font(.title3.bold())
-                .lineLimit(1)
-            Spacer()
-            Button("Cancel") { dismiss() }
-                .mizuGlassButton()
-                .keyboardShortcut(.cancelAction)
-            Button("Done") {
-                onCommit(ui.selectedIcon)
-                dismiss()
+        .frame(width: 580, height: 500)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", role: .cancel) {
+                    dismiss()
+                }
             }
-            .mizuGlassButton()
-            .keyboardShortcut(.defaultAction)
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    onCommit(ui.selectedIcon)
+                    dismiss()
+                }
+            }
         }
-        .padding(16)
     }
 
     private var previewAndActions: some View {
@@ -95,13 +86,14 @@ struct IconPickerSheet: View {
             OSIconView(
                 iconName: effectivePreviewIcon,
                 fallbackSymbol: fallbackSymbol,
-                size: 64,
-                showGlassBackdrop: true
+                size: 56,
+                showGlassBackdrop: false
             )
+            .padding(6)
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
-                        ui.isDropTargeted ? Color.primary : Color.clear,
+                        ui.isDropTargeted ? Color.accentColor : Color.clear,
                         style: StrokeStyle(lineWidth: 2, dash: [4, 3])
                     )
             )
@@ -109,9 +101,14 @@ struct IconPickerSheet: View {
                 handleImageDrop(providers)
             }
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+
                 Text(iconSubtitle)
-                    .font(.callout.weight(.medium))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
 
                 HStack(spacing: 8) {
@@ -125,20 +122,14 @@ struct IconPickerSheet: View {
                     } label: {
                         Label("Choose Custom Image…", systemImage: "photo")
                     }
-                    .mizuGlassButton()
                     .controlSize(.small)
 
                     Button("Use Default") {
                         ui.selectedIcon = nil
                     }
-                    .mizuGlassButton()
                     .controlSize(.small)
                     .disabled(ui.selectedIcon == nil)
                 }
-
-                Text("Or drag and drop any PNG, ICNS, JPG, or HEIC image onto the preview.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -147,7 +138,7 @@ struct IconPickerSheet: View {
 
     private var iconSubtitle: String {
         guard let sel = ui.selectedIcon, !sel.isEmpty else {
-            return "Default OS icon (\(defaultIconName))"
+            return "Default OS icon (\(defaultIconName)) — or drop an image onto the icon"
         }
         if sel.contains("/") {
             return "Custom image: \(URL(fileURLWithPath: sel).lastPathComponent)"
@@ -157,31 +148,17 @@ struct IconPickerSheet: View {
 
     private var iconGrid: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search \(OSIconStore.shared.availableIconNames.count) OS icons…", text: $ui.query)
-                    .textFieldStyle(.plain)
-                if !ui.query.isEmpty {
-                    Button {
-                        ui.query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(MizuColors.tertiaryFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            MizuSearchField(
+                prompt: "Search \(OSIconStore.shared.availableIconNames.count) OS icons…",
+                text: $ui.query
+            )
             .padding(.horizontal, 16)
             .padding(.top, 12)
 
             ScrollView {
                 LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 7),
-                    spacing: 12
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7),
+                    spacing: 10
                 ) {
                     ForEach(filteredIcons, id: \.self) { name in
                         let isSelected = effectivePreviewIcon.caseInsensitiveCompare(name) == .orderedSame
@@ -192,21 +169,22 @@ struct IconPickerSheet: View {
                                 OSIconView(
                                     iconName: name,
                                     fallbackSymbol: fallbackSymbol,
-                                    size: 46,
-                                    showGlassBackdrop: true
+                                    size: 40,
+                                    showGlassBackdrop: false
                                 )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .strokeBorder(isSelected ? Color.primary : Color.clear, lineWidth: 2)
-                                )
-
                                 Text(name)
-                                    .font(.system(size: 10))
+                                    .font(.caption2)
                                     .foregroundStyle(isSelected ? .primary : .secondary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 4)
                             .frame(maxWidth: .infinity)
+                            .background(
+                                isSelected ? Color.accentColor.opacity(0.18) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
                         }
                         .buttonStyle(.plain)
                         .help(name)

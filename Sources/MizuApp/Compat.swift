@@ -54,6 +54,98 @@ extension View {
     }
 }
 
+/// Native `LabeledContent` on macOS 13+ with clean aligned fallback on macOS 12 Monterey.
+struct MizuLabeledContent<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        if #available(macOS 13.0, *) {
+            LabeledContent(title) {
+                content()
+            }
+        } else {
+            HStack {
+                Text(title)
+                Spacer()
+                content()
+            }
+        }
+    }
+}
+
+/// Native `LabeledContent(title, value:)` on macOS 13+ with aligned fallback on macOS 12 Monterey.
+struct MizuLabeledValue: View {
+    let title: String
+    let value: String
+
+    init(_ title: String, value: String) {
+        self.title = title
+        self.value = value
+    }
+
+    var body: some View {
+        if #available(macOS 13.0, *) {
+            LabeledContent(title, value: value)
+        } else {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(value)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Native AppKit `NSSearchField` for sheets across macOS 12–27 (authentic system search chrome).
+struct MizuSearchField: NSViewRepresentable {
+    let prompt: String
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = prompt
+        field.delegate = context.coordinator
+        field.sendsSearchStringImmediately = true
+        field.sendsWholeSearchString = false
+        return field
+    }
+
+    func updateNSView(_ nsView: NSSearchField, context: Context) {
+        if nsView.placeholderString != prompt {
+            nsView.placeholderString = prompt
+        }
+        if nsView.stringValue != text {
+            nsView.stringValue = text
+        }
+    }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var text: Binding<String>
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSSearchField else { return }
+            let next = field.stringValue
+            if text.wrappedValue != next {
+                text.wrappedValue = next
+            }
+        }
+    }
+}
+
 /// Manages native AppKit display windows for running VMs across macOS 12 Monterey through macOS 27+.
 /// Re-uses and raises an existing window for the same VM instead of opening duplicate windows.
 @MainActor

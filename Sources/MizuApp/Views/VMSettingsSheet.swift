@@ -39,57 +39,49 @@ struct VMSettingsSheet: View {
     private var draft: VMConfig { draftBox.value }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Settings — \(draft.name)")
-                    .font(.title3.bold())
-                    .lineLimit(1)
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .mizuGlassButton()
-                    .keyboardShortcut(.cancelAction)
+        HStack(spacing: 0) {
+            List(selection: Binding<SettingsSection?>(
+                get: { selectedSection.value },
+                set: { if let v = $0 { selectedSection.value = v } }
+            )) {
+                ForEach(SettingsSection.allCases) { section in
+                    Label(section.rawValue, systemImage: section.symbol)
+                        .tag(section)
+                }
+            }
+            .listStyle(.sidebar)
+            .frame(width: 176)
+
+            Divider()
+
+            ZStack {
+                switch selectedSection.value {
+                case .general: generalTab.transition(.opacity)
+                case .system: systemTab.transition(.opacity)
+                case .display: displayTab.transition(.opacity)
+                case .drives: drivesTab.transition(.opacity)
+                case .devices: devicesTab.transition(.opacity)
+                case .advanced: advancedTab.transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(reduceMotion ? nil : MizuMotion.quick, value: selectedSection.value)
+        }
+        .frame(width: 720, height: 520)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", role: .cancel) {
+                    dismiss()
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     model.updateVM(draftBox.value)
                     model.showToast("Saved settings for \(draftBox.value.name)")
                     dismiss()
                 }
-                .mizuGlassButton()
-                .keyboardShortcut(.defaultAction)
-            }
-            .padding(16)
-
-            Divider()
-
-            HStack(spacing: 0) {
-                List(selection: Binding<SettingsSection?>(
-                    get: { selectedSection.value },
-                    set: { if let v = $0 { selectedSection.value = v } }
-                )) {
-                    ForEach(SettingsSection.allCases) { section in
-                        Label(section.rawValue, systemImage: section.symbol)
-                            .tag(section)
-                    }
-                }
-                .listStyle(.sidebar)
-                .frame(width: 176)
-
-                Divider()
-
-                ZStack {
-                    switch selectedSection.value {
-                    case .general: generalTab.transition(.opacity)
-                    case .system: systemTab.transition(.opacity)
-                    case .display: displayTab.transition(.opacity)
-                    case .drives: drivesTab.transition(.opacity)
-                    case .devices: devicesTab.transition(.opacity)
-                    case .advanced: advancedTab.transition(.opacity)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(reduceMotion ? nil : MizuMotion.quick, value: selectedSection.value)
             }
         }
-        .frame(width: 740, height: 540)
         .sheet(isPresented: $showingIconPicker.value) {
             IconPickerSheet(
                 title: draft.name,
@@ -107,27 +99,17 @@ struct VMSettingsSheet: View {
             Section("Identity & Icon") {
                 TextField("Name", text: $draftBox.value.name)
 
-                HStack(spacing: 14) {
-                    Button {
-                        showingIconPicker.value = true
-                    } label: {
+                MizuLabeledContent("Icon") {
+                    HStack(spacing: 10) {
                         OSIconView(
                             iconName: draft.effectiveIconName,
                             fallbackSymbol: draft.osFamily.sfSymbol,
-                            size: 48,
-                            showGlassBackdrop: true
+                            size: 30,
+                            showGlassBackdrop: false
                         )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Choose Icon…")
-
-                    HStack(spacing: 8) {
                         Button("Browse Icons…") {
                             showingIconPicker.value = true
                         }
-                        .mizuGlassButton()
-                        .controlSize(.small)
-
                         Button("Custom Image…") {
                             if let path = FilePicker.pickFile(
                                 title: "Choose Custom OS Icon",
@@ -136,35 +118,7 @@ struct VMSettingsSheet: View {
                                 draftBox.value.iconName = path
                             }
                         }
-                        .mizuGlassButton()
-                        .controlSize(.small)
                     }
-                    Spacer(minLength: 0)
-                }
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(OSIconStore.featuredIconNames, id: \.self) { icon in
-                            let selected = draft.effectiveIconName.caseInsensitiveCompare(icon) == .orderedSame
-                            Button {
-                                draftBox.value.iconName = icon
-                            } label: {
-                                OSIconView(
-                                    iconName: icon,
-                                    fallbackSymbol: "desktopcomputer",
-                                    size: 34,
-                                    showGlassBackdrop: true
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .strokeBorder(selected ? Color.primary : .clear, lineWidth: 2)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .help(icon)
-                        }
-                    }
-                    .padding(.vertical, 2)
                 }
             }
 
@@ -227,33 +181,37 @@ struct VMSettingsSheet: View {
             }
 
             Section("Memory (Host: \(MizuTheme.formatMB(hostMem)))") {
-                HStack {
-                    Text("RAM")
-                    Slider(
-                        value: Binding(
-                            get: { Double(draftBox.value.memoryMB) },
-                            set: { draftBox.value.memoryMB = Int($0) }
-                        ),
-                        in: 32...Double(min(8192, max(1024, hostMem - 2048))),
-                        step: 32
-                    )
-                    Text(MizuTheme.formatMB(draft.memoryMB))
-                        .monospacedDigit()
-                        .frame(width: 72, alignment: .trailing)
+                MizuLabeledContent("RAM") {
+                    HStack(spacing: 10) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(draftBox.value.memoryMB) },
+                                set: { draftBox.value.memoryMB = Int($0) }
+                            ),
+                            in: 32...Double(min(8192, max(1024, hostMem - 2048))),
+                            step: 32
+                        )
+                        .labelsHidden()
+                        Text(MizuTheme.formatMB(draft.memoryMB))
+                            .monospacedDigit()
+                            .frame(width: 68, alignment: .trailing)
+                    }
                 }
-                HStack {
-                    Text("TCG JIT Cache")
-                    Slider(
-                        value: Binding(
-                            get: { Double(draftBox.value.jitCacheMB) },
-                            set: { draftBox.value.jitCacheMB = Int($0) }
-                        ),
-                        in: 64...1024,
-                        step: 64
-                    )
-                    Text("\(draft.jitCacheMB) MB")
-                        .monospacedDigit()
-                        .frame(width: 72, alignment: .trailing)
+                MizuLabeledContent("TCG JIT Cache") {
+                    HStack(spacing: 10) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(draftBox.value.jitCacheMB) },
+                                set: { draftBox.value.jitCacheMB = Int($0) }
+                            ),
+                            in: 64...1024,
+                            step: 64
+                        )
+                        .labelsHidden()
+                        Text("\(draft.jitCacheMB) MB")
+                            .monospacedDigit()
+                            .frame(width: 68, alignment: .trailing)
+                    }
                 }
             }
         }
@@ -280,29 +238,32 @@ struct VMSettingsSheet: View {
                     }
                 }
 
-                HStack {
-                    Text("Video RAM (VRAM)")
-                    Slider(
-                        value: Binding(
-                            get: { Double(draftBox.value.vramMB) },
-                            set: { draftBox.value.vramMB = Int($0) }
-                        ),
-                        in: 16...512,
-                        step: 16
-                    )
-                    Text("\(draft.vramMB) MB")
-                        .monospacedDigit()
-                        .frame(width: 68, alignment: .trailing)
+                MizuLabeledContent("Video RAM (VRAM)") {
+                    HStack(spacing: 10) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(draftBox.value.vramMB) },
+                                set: { draftBox.value.vramMB = Int($0) }
+                            ),
+                            in: 16...512,
+                            step: 16
+                        )
+                        .labelsHidden()
+                        Text("\(draft.vramMB) MB")
+                            .monospacedDigit()
+                            .frame(width: 64, alignment: .trailing)
+                    }
                 }
             }
 
             if draft.backend == .aero3d {
-                Section("Aero 3D (Metal GPU)") {
-                    Stepper("SVGA3D vGPU Generation: \(draft.vgpuGeneration)", value: $draftBox.value.vgpuGeneration, in: 8...10)
+                Section {
+                    Stepper("SVGA3D vGPU Generation: \(draft.vgpuGeneration)", value: $draftBox.value.vgpuGeneration, in: 9...11)
                     Toggle("Dynamic Window Auto-Resize (VMVGA_DYNAMIC_RES)", isOn: $draftBox.value.dynamicResolution)
+                } header: {
+                    Text("Aero 3D (Metal GPU)")
+                } footer: {
                     Text("Routes guest Direct3D 9 / OpenGL through DXVK + MoltenVK onto Apple Metal.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -362,7 +323,7 @@ struct VMSettingsSheet: View {
                         } label: {
                             Image(systemName: "trash")
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.borderless)
                     }
                 }
                 Button {
@@ -407,24 +368,18 @@ struct VMSettingsSheet: View {
     }
 
     private var advancedTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Additional QEMU Arguments")
-                .font(.headline)
-            TextField("e.g. -snapshot -d guest_errors", text: $draftBox.value.extraQemuArgs)
-                .textFieldStyle(.roundedBorder)
+        Form {
+            Section("Additional QEMU Arguments") {
+                TextField("Extra Arguments", text: $draftBox.value.extraQemuArgs, prompt: Text("e.g. -snapshot -d guest_errors"))
+            }
 
-            Text("Effective QEMU Command Preview")
-                .font(.headline)
-            ScrollView {
+            Section("Effective QEMU Command Preview") {
                 Text(model.launchPreview(for: draft))
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
             }
-            .background(MizuColors.quaternaryFill, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.75))
         }
-        .padding(18)
+        .mizuGroupedForm()
     }
 }

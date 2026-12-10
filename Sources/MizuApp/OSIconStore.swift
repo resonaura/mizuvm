@@ -95,7 +95,7 @@ struct OSIconView: View {
     let iconName: String
     let fallbackSymbol: String
     var size: CGFloat = 34
-    var showGlassBackdrop: Bool = true
+    var showGlassBackdrop: Bool = false
 
     private var isCustomFile: Bool {
         iconName.contains("/")
