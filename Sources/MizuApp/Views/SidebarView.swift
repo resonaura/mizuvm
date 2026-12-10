@@ -14,7 +14,6 @@ struct SidebarView: View {
                 ForEach(model.vms) { vm in
                     vmRow(vm)
                         .tag(vm.id)
-                        .mizuNeutralListRowSelection(model.selectedVMId == vm.id)
                         .contentShape(Rectangle())
                         .draggable(vm.id.uuidString) {
                             dragPreview(vm)
@@ -39,7 +38,6 @@ struct SidebarView: View {
                 ForEach(model.vms) { vm in
                     vmRow(vm)
                         .tag(vm.id)
-                        .mizuNeutralListRowSelection(model.selectedVMId == vm.id)
                         .contentShape(Rectangle())
                         .onHover { isHovering in
                             let next = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
@@ -66,7 +64,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .mizuNeutralSidebarSelection()
         .mizuSidebarPrimaryAction(
             menu: { id in
                 if let vm = model.vms.first(where: { $0.id == id }) {
@@ -193,6 +190,7 @@ struct SidebarView: View {
             Spacer(minLength: 4)
 
             if !isRenaming {
+                let isSelected = model.selectedVMId == vm.id
                 let isActiveStop = state.status == .running || state.status == .stopping
                 let showAction = hoveredId.value == vm.id || isActiveStop
                 Button {
@@ -204,11 +202,11 @@ struct SidebarView: View {
                 } label: {
                     Image(systemName: isActiveStop ? "stop.fill" : "play.fill")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(isActiveStop ? Color.white : Color.primary)
+                        .foregroundStyle(isActiveStop && !isSelected ? Color.white : Color.primary)
                         .frame(width: 24, height: 24)
                         .mizuGlassCircle(
                             .regular,
-                            tint: isActiveStop ? MizuTheme.danger : nil,
+                            tint: (isActiveStop && !isSelected) ? MizuTheme.danger : nil,
                             interactive: true
                         )
                 }
