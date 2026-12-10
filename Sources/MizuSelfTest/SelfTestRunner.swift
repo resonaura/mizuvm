@@ -307,7 +307,14 @@ struct MizuSelfTestRunner {
         guard let vistaPreset = VMPreset.all.first(where: { $0.id == "vista-aero" }) else {
             throw AssertionFailure(description: "Missing vista-aero preset")
         }
-        let vm = vistaPreset.makeConfig("Roundtrip Vista", "/tmp/disk.qcow2", "/tmp/tools.iso")
+        let vm = vistaPreset.makeConfig(
+            name: "Roundtrip Vista",
+            diskPath: "/tmp/disk.qcow2",
+            isoPath: "/tmp/tools.iso",
+            architecture: .x86_64,
+            useHypervisor: false,
+            useAero3D: true
+        )
         try store.saveVMs([vm])
         let loaded = store.loadVMs()
         try assertEq(loaded.count, 1)
