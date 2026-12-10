@@ -228,6 +228,8 @@ struct MizuSelfTestRunner {
         try assertTrue(spec.arguments.contains("ide-hd,drive=hd0,bus=ahci0.0,bootindex=0"), "expected AHCI boot disk")
         try assertTrue(spec.arguments.contains("ide-cd,drive=cd0,id=cdrom,bus=ahci0.1"), "expected AHCI CD-ROM")
         try assertTrue(spec.arguments.contains("type=1,manufacturer=VMware,product=VMware Virtual Platform"), "expected VMware SMBIOS")
+        try assertTrue(spec.arguments.contains("usb-audio,bus=usb-bus.0,audiodev=snd0,multi=off"), "expected UHCI usb-audio for Vista")
+        try assertTrue(spec.arguments.contains("-usb"), "expected UHCI bus for Vista usb-audio")
         try assertEq(spec.environment["VMVGA_LIBDIR"], libDir)
         try assertEq(spec.environment["SDL_RENDER_DRIVER"], "opengl")
         try assertEq(spec.environment["DXVK_MVK_COMPLETION_FENCE"], "1")

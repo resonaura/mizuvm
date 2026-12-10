@@ -131,9 +131,14 @@ extension QemuArgBuilder {
                 out.append(contentsOf: ["-device", "usb-tablet,bus=xhci.0"])
             }
         case .ehci:
-            out.append(contentsOf: ["-device", "usb-ehci,id=ehci"])
             if config.usbTablet {
+                out.append(contentsOf: ["-device", "usb-ehci,id=ehci"])
                 out.append(contentsOf: ["-device", "usb-tablet,bus=ehci.0"])
+            }
+            // QEMU USB Audio is strictly 12 Mb/s full-speed and fails speed check on standalone
+            // EHCI, so attach a root UHCI bus (`usb-bus.0`) alongside EHCI when USB audio is used.
+            if needsBusForAudio {
+                out.append("-usb")
             }
         case .uhci:
             out.append("-usb")
@@ -157,7 +162,7 @@ extension QemuArgBuilder {
             let busSuffix: String = {
                 switch usbBusKind {
                 case .xhci: return ",bus=xhci.0"
-                case .ehci: return ",bus=ehci.0"
+                case .ehci: return ",bus=usb-bus.0"
                 case .uhci: return ""
                 }
             }()

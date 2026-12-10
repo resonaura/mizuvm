@@ -112,6 +112,8 @@ final class QemuArgBuilderTests: XCTestCase {
         XCTAssertTrue(spec.arguments.contains("ide-hd,drive=hd0,bus=ahci0.0,bootindex=0"))
         XCTAssertTrue(spec.arguments.contains("ide-cd,drive=cd0,id=cdrom,bus=ahci0.1"))
         XCTAssertTrue(spec.arguments.contains("type=1,manufacturer=VMware,product=VMware Virtual Platform"))
+        XCTAssertTrue(spec.arguments.contains("usb-audio,bus=usb-bus.0,audiodev=snd0,multi=off"))
+        XCTAssertTrue(spec.arguments.contains("-usb"))
         XCTAssertEqual(spec.environment["VMVGA_LIBDIR"], libDir)
         XCTAssertEqual(spec.environment["SDL_RENDER_DRIVER"], "opengl")
         XCTAssertEqual(spec.environment["DXVK_MVK_COMPLETION_FENCE"], "1")
