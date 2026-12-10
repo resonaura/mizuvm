@@ -4,6 +4,7 @@ import SwiftUI
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var hoveredId = StateBox<UUID?>(nil)
     @StateObject private var confirmDeleteVM = StateBox<VMConfig?>(nil)
 
@@ -25,11 +26,14 @@ struct SidebarView: View {
             }
             .dropDestination(for: String.self) { items, destination in
                 Task { @MainActor in
-                    model.moveVMs(withIdStrings: items, to: destination)
+                    withAnimation(reduceMotion ? nil : MizuMotion.layout) {
+                        model.moveVMs(withIdStrings: items, to: destination)
+                    }
                 }
             }
         }
         .listStyle(.sidebar)
+        .animation(reduceMotion ? nil : MizuMotion.layout, value: model.vms.map(\.id))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -105,14 +109,13 @@ struct SidebarView: View {
                     size: 32,
                     showGlassBackdrop: false
                 )
-                if state.status == .running || state.status == .starting {
-                    Circle()
-                        .fill(MizuTheme.statusColor(for: state.status))
-                        .frame(width: 8, height: 8)
-                        .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
+                if state.status == .running || state.status == .starting || state.status == .stopping {
+                    StatusPulseDot(status: state.status, size: 8, strokeBackground: true)
                         .offset(x: 2, y: 2)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
+            .animation(reduceMotion ? nil : MizuMotion.quick, value: state.status)
 
             VStack(alignment: .leading, spacing: 2) {
                 if isRenaming {
@@ -161,9 +164,11 @@ struct SidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(state.status == .running ? "Shut Down" : "Start")
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
             }
         }
         .padding(.vertical, 4)
+        .animation(reduceMotion ? nil : MizuMotion.quick, value: hoveredId.value == vm.id)
     }
 
     private func dragPreview(_ vm: VMConfig) -> some View {

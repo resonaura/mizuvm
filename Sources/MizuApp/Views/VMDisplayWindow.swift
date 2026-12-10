@@ -5,6 +5,7 @@ import SwiftUI
 struct VMDisplayWindow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let vmId: UUID
 
@@ -36,16 +37,23 @@ struct VMDisplayWindow: View {
                 VMDisplayCanvasContainer(vm: vm, session: session, isRunning: isRunning)
             } else if let vm {
                 stoppedOverlay(for: vm)
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
             } else {
                 Text("Virtual machine not found.")
                     .foregroundStyle(.secondary)
             }
         }
+        .animation(reduceMotion ? nil : MizuMotion.smooth, value: isRunning)
         .navigationTitle(vm?.name ?? "mizuVM Display")
         .frame(minWidth: 680, minHeight: 500)
         .toolbar {
             if let vm {
                 toolbarContent(for: vm)
+            }
+        }
+        .touchBar {
+            if let vm {
+                DisplayWindowTouchBar(model: model, vm: vm, isRunning: isRunning)
             }
         }
     }
@@ -229,6 +237,7 @@ private struct VMDisplayCanvasContainer: View {
     let vm: VMConfig
     @ObservedObject var session: VMDisplaySession
     let isRunning: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -246,6 +255,7 @@ private struct VMDisplayCanvasContainer: View {
                 .padding(.horizontal, 22)
                 .padding(.vertical, 16)
                 .mizuGlassRoundedRect(cornerRadius: 16, variant: .regular)
+                .transition(.scale(scale: 0.96).combined(with: .opacity))
             }
 
             if session.isMouseCaptured {
@@ -264,7 +274,10 @@ private struct VMDisplayCanvasContainer: View {
                     Spacer()
                 }
                 .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .animation(reduceMotion ? nil : MizuMotion.smooth, value: session.isConnected)
+        .animation(reduceMotion ? nil : MizuMotion.quick, value: session.isMouseCaptured)
     }
 }

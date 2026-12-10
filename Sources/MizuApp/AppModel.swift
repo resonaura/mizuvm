@@ -3,10 +3,17 @@ import Combine
 import Foundation
 import MizuCore
 
+enum VMDetailTab: String, CaseIterable, Identifiable {
+    case overview = "Overview"
+    case logs = "Console"
+    var id: String { rawValue }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     @Published var vms: [VMConfig] = []
     @Published var selectedVMId: UUID?
+    @Published var detailTab: VMDetailTab = .overview
     @Published var runtimeStates: [UUID: VMRuntimeState] = [:]
     @Published var displaySessions: [UUID: VMDisplaySession] = [:]
     @Published var discoveredISOs: [DiscoveredISO] = []

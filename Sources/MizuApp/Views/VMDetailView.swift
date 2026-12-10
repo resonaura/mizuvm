@@ -4,15 +4,8 @@ import SwiftUI
 
 struct VMDetailView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let vm: VMConfig
-
-    @StateObject private var selectedTab = StateBox<DetailTab>(.overview)
-
-    enum DetailTab: String, CaseIterable, Identifiable {
-        case overview = "Overview"
-        case logs = "Console"
-        var id: String { rawValue }
-    }
 
     private var state: VMRuntimeState {
         model.runtimeState(for: vm.id)
@@ -26,19 +19,26 @@ struct VMDetailView: View {
         VStack(spacing: 0) {
             if vm.utmSuspendedWarning {
                 suspendedWarningBanner
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            switch selectedTab.value {
-            case .overview:
-                overviewContent
-            case .logs:
-                logsContent
+            ZStack {
+                switch model.detailTab {
+                case .overview:
+                    overviewContent
+                        .transition(.opacity)
+                case .logs:
+                    logsContent
+                        .transition(.opacity)
+                }
             }
+            .animation(reduceMotion ? nil : MizuMotion.smooth, value: model.detailTab)
         }
+        .animation(reduceMotion ? nil : MizuMotion.layout, value: vm.utmSuspendedWarning)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("View", selection: $selectedTab.value) {
-                    ForEach(DetailTab.allCases) { tab in
+                Picker("View", selection: $model.detailTab) {
+                    ForEach(VMDetailTab.allCases) { tab in
                         Text(tab.rawValue).tag(tab)
                     }
                 }
@@ -160,7 +160,7 @@ struct VMDetailView: View {
         let subtitleColor: Color = hasImage ? .white.opacity(0.80) : .secondary
 
         return ZStack {
-            ProgressiveBlurHero(image: heroImage)
+            ProgressiveBlurHero(image: heroImage, transitionKey: "\(vm.id.uuidString)-\(vm.screenshotPath ?? "")")
 
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {
@@ -209,23 +209,26 @@ struct VMDetailView: View {
                     MizuGlassContainer(spacing: 8) {
                         HStack(spacing: 8) {
                             if isRunning {
-                                if vm.displayMode == .nativeWindow {
-                                    dockIconButton("macwindow", help: "Open Display Window", fg: titleColor) {
-                                        model.openDisplayWindow(vm.id)
+                                Group {
+                                    if vm.displayMode == .nativeWindow {
+                                        dockIconButton("macwindow", help: "Open Display Window", fg: titleColor) {
+                                            model.openDisplayWindow(vm.id)
+                                        }
+                                    }
+                                    dockIconButton("camera.fill", help: "Screenshot", fg: titleColor) {
+                                        model.captureScreenshot(vm.id)
+                                    }
+                                    dockIconButton("keyboard", help: "Ctrl+Alt+Del", fg: titleColor) {
+                                        model.sendCtrlAltDel(vm.id)
+                                    }
+                                    dockIconButton("arrow.counterclockwise", help: "Reset", fg: titleColor) {
+                                        model.resetVM(vm.id)
+                                    }
+                                    dockIconButton("stop.fill", help: "Force Stop", fg: .white, tint: MizuTheme.danger.opacity(0.55)) {
+                                        model.forceStopVM(vm.id)
                                     }
                                 }
-                                dockIconButton("camera.fill", help: "Screenshot", fg: titleColor) {
-                                    model.captureScreenshot(vm.id)
-                                }
-                                dockIconButton("keyboard", help: "Ctrl+Alt+Del", fg: titleColor) {
-                                    model.sendCtrlAltDel(vm.id)
-                                }
-                                dockIconButton("arrow.counterclockwise", help: "Reset", fg: titleColor) {
-                                    model.resetVM(vm.id)
-                                }
-                                dockIconButton("stop.fill", help: "Force Stop", fg: .white, tint: MizuTheme.danger.opacity(0.55)) {
-                                    model.forceStopVM(vm.id)
-                                }
+                                .transition(.scale(scale: 0.90).combined(with: .opacity))
                             }
 
                             Button {
@@ -237,9 +240,7 @@ struct VMDetailView: View {
                             } label: {
                                 HStack(spacing: 7) {
                                     if isRunning {
-                                        Circle()
-                                            .fill(MizuTheme.statusColor(for: state.status))
-                                            .frame(width: 7, height: 7)
+                                        StatusPulseDot(status: state.status, size: 7)
                                     } else {
                                         Image(systemName: "play.fill")
                                             .font(.system(size: 12, weight: .bold))
@@ -258,6 +259,7 @@ struct VMDetailView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                        .animation(reduceMotion ? nil : MizuMotion.layout, value: isRunning)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -320,6 +322,8 @@ struct VMDetailView: View {
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : MizuMotion.quick, value: value)
                 }
                 Spacer(minLength: 0)
             }

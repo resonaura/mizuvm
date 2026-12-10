@@ -34,6 +34,21 @@ extension AppModel {
         return target >= 0 && target < vms.count
     }
 
+    func canSelectAdjacentVM(delta: Int) -> Bool {
+        guard let currentId = selectedVM?.id,
+              let idx = vms.firstIndex(where: { $0.id == currentId }) else { return false }
+        let target = idx + delta
+        return target >= 0 && target < vms.count
+    }
+
+    func selectAdjacentVM(delta: Int) {
+        guard let currentId = selectedVM?.id,
+              let idx = vms.firstIndex(where: { $0.id == currentId }) else { return }
+        let target = idx + delta
+        guard target >= 0 && target < vms.count else { return }
+        selectedVMId = vms[target].id
+    }
+
     func beginRenaming(_ id: UUID) {
         guard vms.contains(where: { $0.id == id }) else { return }
         selectedVMId = id

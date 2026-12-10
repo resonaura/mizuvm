@@ -26,6 +26,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 struct VMSettingsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @StateObject private var draftBox: StateBox<VMConfig>
     @StateObject private var selectedSection = StateBox<SettingsSection>(.general)
@@ -69,17 +70,18 @@ struct VMSettingsSheet: View {
 
                 Divider()
 
-                Group {
+                ZStack {
                     switch selectedSection.value {
-                    case .general: generalTab
-                    case .system: systemTab
-                    case .display: displayTab
-                    case .drives: drivesTab
-                    case .devices: devicesTab
-                    case .advanced: advancedTab
+                    case .general: generalTab.transition(.opacity)
+                    case .system: systemTab.transition(.opacity)
+                    case .display: displayTab.transition(.opacity)
+                    case .drives: drivesTab.transition(.opacity)
+                    case .devices: devicesTab.transition(.opacity)
+                    case .advanced: advancedTab.transition(.opacity)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(reduceMotion ? nil : MizuMotion.quick, value: selectedSection.value)
             }
         }
         .frame(width: 740, height: 540)

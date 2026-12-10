@@ -71,6 +71,28 @@ final class VMDisplaySession: ObservableObject {
         client?.sendKey(down: down, keysym: keysym, xtScancode: xtScancode)
     }
 
+    func sendSingleKey(_ macKeyCode: UInt16) {
+        sendKeyCombo([macKeyCode])
+    }
+
+    /// Sends a synthetic key press/combination (e.g. Win, Alt+Tab, Alt+F4, F8) with a
+    /// brief hold window so retro Windows guests register the scancodes reliably.
+    func sendKeyCombo(_ macKeyCodes: [UInt16]) {
+        guard isConnected, !macKeyCodes.isEmpty else { return }
+        let mapped = macKeyCodes.compactMap { KeyCodeMap.map(macKeyCode: $0) }
+        guard !mapped.isEmpty else { return }
+        for key in mapped {
+            client?.sendKey(down: true, keysym: key.fallbackKeysym, xtScancode: key.xtScancode)
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(45))
+            guard let self else { return }
+            for key in mapped.reversed() {
+                self.client?.sendKey(down: false, keysym: key.fallbackKeysym, xtScancode: key.xtScancode)
+            }
+        }
+    }
+
     func sendPointer(x: Int, y: Int, buttonMask: UInt8) {
         client?.sendPointer(x: x, y: y, buttonMask: buttonMask)
     }

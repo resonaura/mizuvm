@@ -17,6 +17,7 @@ private final class IconPickerState: ObservableObject {
 
 struct IconPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let title: String
     let fallbackSymbol: String
@@ -213,6 +214,8 @@ struct IconPickerSheet: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
+                .animation(reduceMotion ? nil : MizuMotion.quick, value: ui.query)
+                .animation(reduceMotion ? nil : MizuMotion.quick, value: ui.selectedIcon)
             }
         }
     }

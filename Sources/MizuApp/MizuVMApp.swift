@@ -9,6 +9,7 @@ final class MizuAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        NSApp.isAutomaticCustomizeTouchBarMenuItemEnabled = true
         NSApp.activate(ignoringOtherApps: true)
 
         // Gracefully stop running QEMU children if mizuVM receives SIGTERM (e.g. pkill/restart)

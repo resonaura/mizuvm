@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var columnVisibility = StateBox<NavigationSplitViewVisibility>(.all)
 
     var body: some View {
@@ -38,7 +39,10 @@ struct ContentView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.spring(duration: 0.28), value: model.toastMessage)
+        .animation(reduceMotion ? nil : MizuMotion.layout, value: model.toastMessage)
+        .touchBar {
+            MainWindowTouchBar(model: model)
+        }
         .sheet(isPresented: $model.showingNewVM) {
             NewVMSheet()
                 .environmentObject(model)
