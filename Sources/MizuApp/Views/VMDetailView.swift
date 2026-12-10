@@ -249,12 +249,8 @@ struct VMDetailView: View {
                                 }
                             } label: {
                                 HStack(spacing: 7) {
-                                    if isRunning {
-                                        StatusPulseDot(status: state.status, size: 7)
-                                    } else {
-                                        Image(systemName: "play.fill")
-                                            .font(.system(size: 12, weight: .bold))
-                                    }
+                                    Image(systemName: isRunning ? "power" : "play.fill")
+                                        .font(.system(size: 12, weight: .bold))
                                     Text(isRunning ? "Shut Down" : "Start")
                                         .font(.callout.weight(.semibold))
                                 }
