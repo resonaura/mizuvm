@@ -14,6 +14,7 @@ struct SidebarView: View {
                 ForEach(model.vms) { vm in
                     vmRow(vm)
                         .tag(vm.id)
+                        .mizuNeutralListRowSelection(model.selectedVMId == vm.id)
                         .contentShape(Rectangle())
                         .draggable(vm.id.uuidString) {
                             dragPreview(vm)
@@ -38,6 +39,7 @@ struct SidebarView: View {
                 ForEach(model.vms) { vm in
                     vmRow(vm)
                         .tag(vm.id)
+                        .mizuNeutralListRowSelection(model.selectedVMId == vm.id)
                         .contentShape(Rectangle())
                         .onHover { isHovering in
                             let next = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
@@ -64,6 +66,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .mizuNeutralSidebarSelection()
         .mizuSidebarPrimaryAction(
             menu: { id in
                 if let vm = model.vms.first(where: { $0.id == id }) {
@@ -190,26 +193,27 @@ struct SidebarView: View {
             Spacer(minLength: 4)
 
             if !isRenaming {
-                let showAction = hoveredId.value == vm.id || state.status == .running
+                let isActiveStop = state.status == .running || state.status == .stopping
+                let showAction = hoveredId.value == vm.id || isActiveStop
                 Button {
-                    if state.status == .running {
+                    if isActiveStop {
                         model.gracefulShutdownVM(vm.id)
                     } else {
                         model.startVM(vm.id)
                     }
                 } label: {
-                    Image(systemName: state.status == .running ? "stop.fill" : "play.fill")
+                    Image(systemName: isActiveStop ? "stop.fill" : "play.fill")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(state.status == .running ? Color.white : Color.primary)
+                        .foregroundStyle(isActiveStop ? Color.white : Color.primary)
                         .frame(width: 24, height: 24)
                         .mizuGlassCircle(
                             .regular,
-                            tint: state.status == .running ? MizuTheme.danger : nil,
+                            tint: isActiveStop ? MizuTheme.danger : nil,
                             interactive: true
                         )
                 }
                 .buttonStyle(.plain)
-                .help(state.status == .running ? "Shut Down" : "Start")
+                .help(state.status == .stopping ? "Force Stop" : (state.status == .running ? "Shut Down" : "Start"))
                 .opacity(showAction ? 1 : 0)
                 .scaleEffect(showAction ? 1 : 0.72)
                 .offset(x: showAction ? 0 : 4)

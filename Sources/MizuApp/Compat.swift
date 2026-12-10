@@ -17,6 +17,11 @@ enum MizuColors {
         }
         return Color.primary.opacity(0.06)
     }
+
+    /// Apple's adaptive neutral selection fill (no system accent color).
+    static var neutralSelection: Color {
+        Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
+    }
 }
 
 extension View {
@@ -64,6 +69,21 @@ extension View {
         } else {
             self
         }
+    }
+
+    @ViewBuilder
+    func mizuNeutralSidebarSelection() -> some View {
+        self.background(SidebarSelectionNeutralizer())
+    }
+
+    @ViewBuilder
+    func mizuNeutralListRowSelection(_ isSelected: Bool) -> some View {
+        self.listRowBackground(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isSelected ? MizuColors.neutralSelection : .clear)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+        )
     }
 
     @ViewBuilder
@@ -203,6 +223,54 @@ struct MizuSearchField: NSViewRepresentable {
             if text.wrappedValue != next {
                 text.wrappedValue = next
             }
+        }
+    }
+}
+
+/// Disables `NSTableView`'s system-accent selection highlight pill inside SwiftUI `List(.sidebar)`
+/// so selected rows render with `.mizuNeutralListRowSelection` instead of loud accent colors.
+private struct SidebarSelectionNeutralizer: NSViewRepresentable {
+    func makeNSView(context: Context) -> ObserverView {
+        ObserverView(frame: .zero)
+    }
+
+    func updateNSView(_ nsView: ObserverView, context: Context) {
+        nsView.neutralizeTable()
+    }
+
+    final class ObserverView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            neutralizeTable()
+        }
+
+        func neutralizeTable() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                var cur: NSView? = self.enclosingScrollView ?? self.superview
+                for _ in 0..<4 {
+                    guard let node = cur else { break }
+                    if let table = Self.findTableView(in: node) {
+                        if table.selectionHighlightStyle != .none {
+                            table.selectionHighlightStyle = .none
+                        }
+                        return
+                    }
+                    cur = node.superview
+                }
+            }
+        }
+
+        private static func findTableView(in root: NSView) -> NSTableView? {
+            if let tv = root as? NSTableView {
+                return tv
+            }
+            for child in root.subviews {
+                if let found = findTableView(in: child) {
+                    return found
+                }
+            }
+            return nil
         }
     }
 }

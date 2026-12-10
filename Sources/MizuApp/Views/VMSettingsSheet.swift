@@ -47,9 +47,11 @@ struct VMSettingsSheet: View {
                 ForEach(SettingsSection.allCases) { section in
                     Label(section.rawValue, systemImage: section.symbol)
                         .tag(section)
+                        .mizuNeutralListRowSelection(selectedSection.value == section)
                 }
             }
             .listStyle(.sidebar)
+            .mizuNeutralSidebarSelection()
             .frame(width: 176)
 
             Divider()

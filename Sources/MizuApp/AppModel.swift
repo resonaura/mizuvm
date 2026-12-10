@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     @Published var qemuI386Available: Bool = false
     @Published var diskStatsCache: [UUID: VMDiskStats] = [:]
     @Published var screenshotVersions: [UUID: Int] = [:]
+    @Published var heroImages: [UUID: NSImage] = [:]
+    var heroImageRequestedKeys: [UUID: String] = [:]
 
     @Published var showingNewVM = false
     @Published var editingVM: VMConfig?
@@ -100,6 +102,7 @@ final class AppModel: ObservableObject {
             selectedVMId = vms.first?.id
         }
         refreshAllDiskStats()
+        preloadHeroImages()
     }
 
     /// Re-checks every UTM-backed VM's live `snapshots.plist` so stopping or shutting down a VM
@@ -207,6 +210,7 @@ final class AppModel: ObservableObject {
         vms[idx] = copy
         persist()
         refreshAllDiskStats()
+        preloadHeroImages()
     }
 
     func removeVM(_ id: UUID, deleteDisk: Bool = false) {

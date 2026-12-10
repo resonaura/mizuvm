@@ -211,15 +211,15 @@ public actor ProcessRunner {
     public func forceStop(_ vmId: UUID) {
         guard let entry = active[vmId] else { return }
         let pid = entry.pid
-        if let proc = entry.process {
-            if proc.isRunning {
-                proc.terminate()
+        let qmp = entry.qmpSocketPath
+        Task.detached(priority: .userInitiated) {
+            if let qmp {
+                _ = try? QmpClient(socketPath: qmp, timeoutSeconds: 1).quit()
             }
-        } else {
-            _ = Darwin.kill(pid, SIGTERM)
-        }
-        Task.detached {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if Darwin.kill(pid, 0) == 0 {
+                _ = Darwin.kill(pid, SIGTERM)
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
             if Darwin.kill(pid, 0) == 0 {
                 _ = Darwin.kill(pid, SIGKILL)
             }

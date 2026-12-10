@@ -288,6 +288,17 @@ public enum VMOSFamily: String, Codable, CaseIterable, Sendable, Identifiable {
             return false
         }
     }
+
+    /// True when the guest OS handles QMP `system_powerdown` (ACPI power button SCI).
+    /// Windows 95, Windows 3.11, and Windows NT 4.0 lack ACPI, so Stop powers QEMU off directly.
+    public var supportsACPI: Bool {
+        switch self {
+        case .windows311, .windows95, .windowsNT4:
+            return false
+        default:
+            return true
+        }
+    }
 }
 
 public struct VMExtraDrive: Codable, Equatable, Sendable, Identifiable {

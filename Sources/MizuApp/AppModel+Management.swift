@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import ImageIO
 import MizuCore
 import SwiftUI
 
@@ -155,18 +156,28 @@ extension AppModel {
     // MARK: - QMP & Guest Controls
 
     func gracefulShutdownVM(_ id: UUID) {
-        captureScreenshot(id, silent: true)
-        guard let sock = runtimeState(for: id).qmpSocketPath else {
+        let current = runtimeState(for: id)
+        if current.status == .stopping {
             forceStopVM(id)
             return
         }
-        var s = runtimeState(for: id)
+        captureScreenshot(id, silent: true)
+
+        if let cfg = vms.first(where: { $0.id == id }), !cfg.osFamily.supportsACPI {
+            forceStopVM(id)
+            return
+        }
+        guard let sock = current.qmpSocketPath else {
+            forceStopVM(id)
+            return
+        }
+        var s = current
         s.status = .stopping
         s.logLines.append("==> Sending ACPI shutdown via QMP")
         runtimeStates[id] = s
-        Task.detached {
+        Task.detached(priority: .userInitiated) {
             do {
-                try QmpClient(socketPath: sock).powerdown()
+                try QmpClient(socketPath: sock, timeoutSeconds: 2).powerdown()
             } catch {
                 await MainActor.run { [weak self] in
                     self?.errorMessage = "ACPI shutdown failed: \(error.localizedDescription)"
@@ -193,8 +204,15 @@ extension AppModel {
 
     func forceStopVM(_ id: UUID) {
         captureScreenshot(id, silent: true)
-        Task {
-            await runner.forceStop(id)
+        displaySessions.removeValue(forKey: id)?.disconnect()
+        var s = runtimeState(for: id)
+        if s.status == .running || s.status == .starting {
+            s.status = .stopping
+            s.logLines.append("==> Stopping QEMU")
+            runtimeStates[id] = s
+        }
+        Task.detached(priority: .userInitiated) { [runner] in
+            await runner?.forceStop(id)
         }
     }
 
@@ -253,7 +271,7 @@ extension AppModel {
                 do {
                     try ScreenshotCodec.savePNG(image, to: png)
                     await MainActor.run { [weak self] in
-                        self?.recordUpdatedScreenshot(vmId: id, pngPath: png, silent: silent)
+                        self?.recordUpdatedScreenshot(vmId: id, pngPath: png, cgImage: image, silent: silent)
                     }
                 } catch {
                     if !silent {
@@ -273,8 +291,9 @@ extension AppModel {
             do {
                 try QmpClient(socketPath: sock).screendump(toPPMPath: ppm)
                 try VMStore.convertPPMToPNG(ppmPath: ppm, pngPath: png)
+                let loaded = Self.loadCGImage(atPath: png)
                 await MainActor.run { [weak self] in
-                    self?.recordUpdatedScreenshot(vmId: id, pngPath: png, silent: silent)
+                    self?.recordUpdatedScreenshot(vmId: id, pngPath: png, cgImage: loaded, silent: silent)
                 }
             } catch {
                 if !silent {
@@ -286,13 +305,59 @@ extension AppModel {
         }
     }
 
-    private func recordUpdatedScreenshot(vmId: UUID, pngPath: String, silent: Bool) {
+    func preloadHeroImages() {
+        for vm in vms {
+            _ = heroImage(for: vm)
+        }
+    }
+
+    /// Returns cached hero `NSImage` without ever performing synchronous disk I/O inside `body`.
+    func heroImage(for vm: VMConfig) -> NSImage? {
+        guard let path = vm.screenshotPath, !path.isEmpty else { return nil }
+        let version = screenshotVersions[vm.id] ?? 0
+        let cacheKey = "\(path)#\(version)"
+        if let cached = heroImages[vm.id], heroImageRequestedKeys[vm.id] == cacheKey {
+            return cached
+        }
+        if heroImageRequestedKeys[vm.id] != cacheKey {
+            heroImageRequestedKeys[vm.id] = cacheKey
+            let vmId = vm.id
+            Task.detached(priority: .utility) { [weak self] in
+                let loaded = Self.loadCGImage(atPath: path)
+                await MainActor.run { [weak self] in
+                    guard let self, self.heroImageRequestedKeys[vmId] == cacheKey, let loaded else { return }
+                    self.heroImages[vmId] = NSImage(
+                        cgImage: loaded,
+                        size: NSSize(width: loaded.width, height: loaded.height)
+                    )
+                }
+            }
+        }
+        return heroImages[vm.id]
+    }
+
+    private nonisolated static func loadCGImage(atPath path: String) -> CGImage? {
+        let url = URL(fileURLWithPath: path) as CFURL
+        guard let src = CGImageSourceCreateWithURL(url, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+
+    private func recordUpdatedScreenshot(vmId: UUID, pngPath: String, cgImage: CGImage?, silent: Bool) {
         guard let idx = vms.firstIndex(where: { $0.id == vmId }) else { return }
+        let nextVersion = (screenshotVersions[vmId] ?? 0) + 1
+        let cacheKey = "\(pngPath)#\(nextVersion)"
+        heroImageRequestedKeys[vmId] = cacheKey
+        if let cgImage {
+            heroImages[vmId] = NSImage(
+                cgImage: cgImage,
+                size: NSSize(width: cgImage.width, height: cgImage.height)
+            )
+        }
         if vms[idx].screenshotPath != pngPath {
             vms[idx].screenshotPath = pngPath
             persist()
         }
-        screenshotVersions[vmId, default: 0] += 1
+        screenshotVersions[vmId] = nextVersion
         if !silent {
             showToast("Screenshot captured")
         }

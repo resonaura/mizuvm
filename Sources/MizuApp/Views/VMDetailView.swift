@@ -164,7 +164,7 @@ struct VMDetailView: View {
 
     private var heroStageCard: some View {
         let shotVersion = model.screenshotVersions[vm.id] ?? 0
-        let heroImage = vm.screenshotPath.flatMap { NSImage(contentsOfFile: $0) }
+        let heroImage = model.heroImage(for: vm)
         let hasImage = heroImage != nil
         let titleColor: Color = hasImage ? .white : .primary
         let subtitleColor: Color = hasImage ? .white.opacity(0.80) : .secondary

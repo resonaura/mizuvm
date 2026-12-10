@@ -328,6 +328,8 @@ struct MizuSelfTestRunner {
         }
         var cfg95 = win95.makeConfig("Windows 95", "/tmp/w95.qcow2", nil)
         cfg95.display = .vmvga
+        try assertTrue(!cfg95.osFamily.supportsACPI, "Win95 lacks ACPI")
+        try assertTrue(VMOSFamily.windowsXP.supportsACPI, "WinXP supports ACPI")
         let guide = DriverGuide.make(for: cfg95)
         try assertTrue(guide != nil, "expected DriverGuide for Win95")
         try assertTrue(guide?.steps.contains { $0.cdPath == "D:\\01-Graphics-3D-Win95" } == true, "expected graphics driver CD folder")

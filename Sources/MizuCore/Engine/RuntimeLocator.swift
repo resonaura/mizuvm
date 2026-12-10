@@ -88,6 +88,19 @@ public struct RuntimeLocator: Sendable {
         return nil
     }
 
+    /// Locates the bundled `libMizuQemuNoDock.dylib` shim used to keep QEMU processes out of the Dock.
+    public func locateNoDockDylib() -> String? {
+        let fm = FileManager.default
+        var candidates: [String] = []
+        if let fwDir = Bundle.main.privateFrameworksPath {
+            candidates.append("\(fwDir)/libMizuQemuNoDock.dylib")
+        }
+        candidates.append(
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Frameworks/libMizuQemuNoDock.dylib").path
+        )
+        return candidates.first { fm.fileExists(atPath: $0) }
+    }
+
     /// Locates EDK2 UEFI firmware (`code.fd` + optional `vars.fd` template) for ARM64 / x86_64 / i386.
     public func locateUEFIFirmware(for architecture: VMArchitecture) -> (code: String, varsTemplate: String?)? {
         let fm = FileManager.default

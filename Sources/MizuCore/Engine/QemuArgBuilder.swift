@@ -94,6 +94,17 @@ public struct QemuArgBuilder: Sendable {
         var args: [String] = []
         var env = ProcessInfo.processInfo.environment
 
+        // Keep spawned QEMU child processes out of the macOS Dock and Cmd+Tab switcher.
+        if let noDock = locator.locateNoDockDylib() {
+            let existingInsert = env["DYLD_INSERT_LIBRARIES"] ?? ""
+            env["DYLD_INSERT_LIBRARIES"] = existingInsert.isEmpty ? noDock : "\(noDock):\(existingInsert)"
+            if useNativeVnc {
+                env["MIZUVM_QEMU_BACKGROUND"] = "1"
+            } else {
+                env.removeValue(forKey: "MIZUVM_QEMU_BACKGROUND")
+            }
+        }
+
         if let aero = aeroRuntime {
             if fm.fileExists(atPath: aero.shareDir) {
                 args.append(contentsOf: ["-L", aero.shareDir])

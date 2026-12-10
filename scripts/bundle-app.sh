@@ -80,6 +80,29 @@ else
 fi
 chmod +x "$APP/Contents/MacOS/MizuVM"
 
+echo "==> Building libMizuQemuNoDock.dylib (keeps QEMU off Dock)..."
+mkdir -p "$APP/Contents/Frameworks"
+NODOCK_ARCH_FLAGS=()
+if [ "$ARCH" = "universal" ]; then
+  NODOCK_ARCH_FLAGS=(-arch arm64 -arch x86_64)
+elif [ "$ARCH" = "x86_64" ]; then
+  NODOCK_ARCH_FLAGS=(-arch x86_64)
+else
+  # Include x86_64 alongside arm64 when CLT SDK supports it so Rosetta x86_64 QEMU works too
+  if clang -arch arm64 -arch x86_64 -mmacosx-version-min="$MIN_MACOS" -shared -fobjc-arc \
+      -framework Cocoa -framework ApplicationServices "$ROOT/scripts/qemu-nodock.m" \
+      -o "$APP/Contents/Frameworks/libMizuQemuNoDock.dylib" 2>/dev/null; then
+    NODOCK_ARCH_FLAGS=()
+  else
+    NODOCK_ARCH_FLAGS=(-arch "$ARCH")
+  fi
+fi
+if [ ${#NODOCK_ARCH_FLAGS[@]} -gt 0 ]; then
+  clang "${NODOCK_ARCH_FLAGS[@]}" -mmacosx-version-min="$MIN_MACOS" -shared -fobjc-arc \
+    -framework Cocoa -framework ApplicationServices "$ROOT/scripts/qemu-nodock.m" \
+    -o "$APP/Contents/Frameworks/libMizuQemuNoDock.dylib"
+fi
+
 echo "==> Copying bundled OS icons..."
 mkdir -p "$APP/Contents/Resources/OSIcons"
 cp -f "$ROOT/Sources/MizuApp/Resources/OSIcons/"*.png "$APP/Contents/Resources/OSIcons/"
