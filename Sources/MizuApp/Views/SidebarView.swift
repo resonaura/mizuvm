@@ -191,7 +191,7 @@ struct SidebarView: View {
         .frame(width: 232)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor))
+                .fill(Color(nsColor: .underPageBackgroundColor))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)

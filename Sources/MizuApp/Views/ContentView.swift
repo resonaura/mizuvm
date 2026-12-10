@@ -106,7 +106,7 @@ struct ContentView: View {
         VStack(spacing: 20) {
             ZStack {
                 Circle()
-                    .fill(Color.primary.opacity(0.06))
+                    .fill(Color(nsColor: .quaternarySystemFill))
                     .frame(width: 88, height: 88)
                     .mizuGlassCircle(.regular)
                 Image(systemName: "drop.halffull")

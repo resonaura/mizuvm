@@ -37,7 +37,7 @@ struct ProgressiveBlurHero: View {
                 .clipped()
                 .mizuBackgroundExtension()
             } else {
-                Color(nsColor: .controlBackgroundColor)
+                Color(nsColor: .quaternarySystemFill)
                     .frame(width: w, height: h)
             }
         }

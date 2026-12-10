@@ -105,10 +105,10 @@ struct OSIconView: View {
         ZStack {
             if showGlassBackdrop {
                 RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
+                    .fill(Color(nsColor: .quaternarySystemFill))
                     .overlay(
                         RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                            .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.75)
                     )
                     .frame(width: size, height: size)
             }
