@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MizuCore
 
 /// Forwarding `NSWindowDelegate` proxy that keeps a VM display window's inner canvas
 /// locked to the guest framebuffer's aspect ratio (accounting for macOS unified titlebar/toolbar
@@ -14,6 +15,8 @@ final class DisplayWindowAspectController: NSObject, NSWindowDelegate {
     var guestHeight: Int = 768
     var lockAspectRatio: Bool = true
     var scaleMode: DisplayScaleMode = .fit
+    var retinaMode: Bool = false
+    var backingScaleFactor: CGFloat = 1.0
 
     private var hasAdaptedOnce = false
     private var lastAdaptedAspect: Double = 0
@@ -104,8 +107,14 @@ final class DisplayWindowAspectController: NSObject, NSWindowDelegate {
 
         let desiredCanvas: NSSize
         if forceNative1x || !hasAdaptedOnce || scaleMode == .actualSize {
+            let nativePoints = RetinaDisplayMath.nativePointSize(
+                guestWidth: width,
+                guestHeight: height,
+                retinaMode: retinaMode,
+                backingScale: backingScaleFactor
+            )
             desiredCanvas = Self.fittedCanvasSize(
-                targetWidth: CGFloat(width),
+                targetWidth: nativePoints.width,
                 aspect: CGFloat(newAspect),
                 maxWidth: maxCanvasW,
                 maxHeight: maxCanvasH,

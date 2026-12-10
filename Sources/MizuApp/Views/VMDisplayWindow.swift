@@ -272,6 +272,9 @@ private struct VMDisplayToolbarStatus: View {
     private var subtitle: String {
         guard session.isConnected else { return "Connecting…" }
         var text = "\(session.guestWidth) × \(session.guestHeight)"
+        if session.retinaMode {
+            text += " (Retina)"
+        }
         if session.isMouseCaptured {
             text += " · Press ⌃⌥ to release mouse"
         } else if !session.isAbsolutePointer {
@@ -309,6 +312,10 @@ private struct VMDisplayToolbarSessionControls: View {
                 }
             }
             Toggle("Lock Aspect Ratio", isOn: $session.lockAspectRatio)
+            Toggle("Retina Mode (HiDPI)", isOn: Binding(
+                get: { session.retinaMode },
+                set: { model.setRetinaMode(vm.id, enabled: $0) }
+            ))
             Button("Fit Window to Guest (1:1)") {
                 session.requestFitWindowToGuest(native1x: true)
             }
@@ -317,7 +324,7 @@ private struct VMDisplayToolbarSessionControls: View {
                 Button("Match Window Resolution") {
                     if let win = NSApp.keyWindow {
                         let size = win.contentLayoutRect.size
-                        session.requestExactGuestResize(width: Int(size.width), height: Int(size.height))
+                        session.requestExactGuestResize(canvasWidth: Int(size.width), canvasHeight: Int(size.height))
                     }
                 }
             }

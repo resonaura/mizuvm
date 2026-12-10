@@ -26,6 +26,8 @@ final class VMDisplaySession: ObservableObject {
     @Published var isAbsolutePointer: Bool
     @Published var scaleMode: DisplayScaleMode = .fit
     @Published var lockAspectRatio: Bool = true
+    @Published var retinaMode: Bool
+    var backingScaleFactor: CGFloat = 1.0
 
     /// Direct low-latency hook for `VMCanvasNSView` to paint straight onto its CALayer
     /// without forcing SwiftUI view hierarchy diffs at 60 FPS.
@@ -45,10 +47,17 @@ final class VMDisplaySession: ObservableObject {
     private nonisolated(unsafe) var pendingFrame: (image: CGImage, width: Int, height: Int)?
     private nonisolated(unsafe) var frameFlushScheduled = false
 
-    init(vmId: UUID, socketPath: String, dynamicResolution: Bool, initialAbsolutePointer: Bool = true) {
+    init(
+        vmId: UUID,
+        socketPath: String,
+        dynamicResolution: Bool,
+        retinaMode: Bool = false,
+        initialAbsolutePointer: Bool = true
+    ) {
         self.vmId = vmId
         self.socketPath = socketPath
         self.dynamicResolution = dynamicResolution
+        self.retinaMode = retinaMode
         self.isAbsolutePointer = initialAbsolutePointer
     }
 
@@ -115,10 +124,14 @@ final class VMDisplaySession: ObservableObject {
         onFitWindowRequested?(native1x)
     }
 
-    func scheduleGuestResize(width: Int, height: Int) {
+    func scheduleGuestResize(canvasWidth: Int, canvasHeight: Int) {
         guard dynamicResolution else { return }
-        let evenW = max(640, min(3840, (width / 2) * 2))
-        let evenH = max(480, min(2400, (height / 2) * 2))
+        let (evenW, evenH) = RetinaDisplayMath.scaledGuestSize(
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            retinaMode: retinaMode,
+            backingScale: backingScaleFactor
+        )
         if let last = lastRequestedSize, abs(last.0 - evenW) < 4 && abs(last.1 - evenH) < 4 {
             return
         }
@@ -134,9 +147,13 @@ final class VMDisplaySession: ObservableObject {
         }
     }
 
-    func requestExactGuestResize(width: Int, height: Int) {
-        let evenW = max(640, min(3840, (width / 2) * 2))
-        let evenH = max(480, min(2400, (height / 2) * 2))
+    func requestExactGuestResize(canvasWidth: Int, canvasHeight: Int) {
+        let (evenW, evenH) = RetinaDisplayMath.scaledGuestSize(
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            retinaMode: retinaMode,
+            backingScale: backingScaleFactor
+        )
         lastRequestedSize = (evenW, evenH)
         client?.sendSetDesktopSize(width: evenW, height: evenH)
     }

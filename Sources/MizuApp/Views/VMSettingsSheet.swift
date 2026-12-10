@@ -220,7 +220,7 @@ struct VMSettingsSheet: View {
 
     private var displayTab: some View {
         Form {
-            Section("Window & Graphics") {
+            Section {
                 Picker("Display Window", selection: $draftBox.value.displayMode) {
                     ForEach(VMDisplayMode.allCases) { mode in
                         Text(mode.label).tag(mode)
@@ -254,6 +254,12 @@ struct VMSettingsSheet: View {
                             .frame(width: 64, alignment: .trailing)
                     }
                 }
+
+                Toggle("Retina Mode (HiDPI 1:1 Pixels)", isOn: $draftBox.value.retinaMode)
+            } header: {
+                Text("Window & Graphics")
+            } footer: {
+                Text("Maps guest pixels 1:1 to physical Retina display pixels (2× resolution on HiDPI screens). Best for Windows 10/11 and Linux; leave off for Windows 95–XP.")
             }
 
             if draft.backend == .aero3d {

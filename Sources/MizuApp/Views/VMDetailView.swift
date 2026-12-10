@@ -311,10 +311,15 @@ struct VMDetailView: View {
         let accelLabel = isNativeHvf ? "HVF" : "\(vm.jitCacheMB) MB JIT"
         let fwTag = vm.useUEFI ? " • UEFI" : ""
 
+        let retinaTag = vm.retinaMode ? " • Retina" : ""
+        let dispDesc = vm.backend == .aero3d
+            ? "SVGA 3D (Metal) • \(vm.vramMB) MB\(retinaTag)"
+            : "\(vm.display.shortName) • \(vm.vramMB) MB\(retinaTag)"
+
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
             infoTile("System", "\(vm.architecture.displayName) • \(vm.cpuModel) • \(vm.cpuCores) cores\(fwTag)", icon: "cpu")
             infoTile("Memory", "\(MizuTheme.formatMB(vm.memoryMB)) • \(accelLabel)", icon: "memorychip")
-            infoTile("Display", vm.backend == .aero3d ? "SVGA 3D (Metal) • \(vm.vramMB) MB" : "\(vm.display.shortName) • \(vm.vramMB) MB", icon: "display")
+            infoTile("Display", dispDesc, icon: "display")
             infoTile("Storage", diskLabel, icon: "internaldrive")
             infoTile("Audio & Network", "\(vm.audio.shortName) • \(vm.network.shortName)", icon: "network")
             infoTile("CD / DVD", vm.cdromISOPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Empty", icon: "opticaldisc")

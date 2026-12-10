@@ -208,6 +208,7 @@ final class AppModel: ObservableObject {
             }
         }
         vms[idx] = copy
+        displaySessions[copy.id]?.retinaMode = copy.retinaMode
         persist()
         refreshAllDiskStats()
         preloadHeroImages()
@@ -356,6 +357,7 @@ final class AppModel: ObservableObject {
                     vmId: id,
                     socketPath: vncPath,
                     dynamicResolution: config.dynamicResolution,
+                    retinaMode: config.retinaMode,
                     initialAbsolutePointer: config.usbTablet
                 )
                 displaySessions[id] = session
@@ -441,6 +443,7 @@ final class AppModel: ObservableObject {
                         vmId: event.vmId,
                         socketPath: vnc,
                         dynamicResolution: cfg.dynamicResolution,
+                        retinaMode: cfg.retinaMode,
                         initialAbsolutePointer: cfg.usbTablet
                     )
                     displaySessions[event.vmId] = session

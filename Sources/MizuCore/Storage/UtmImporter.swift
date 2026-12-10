@@ -89,6 +89,7 @@ public struct UtmImporter: Sendable {
 
         // Display mapping (Homebrew QEMU has VGA / cirrus-vga / vmware-svga / virtio-vga, not qxl-vga)
         let dispHw = (displays.first?["Hardware"] as? String) ?? "VGA"
+        let utmNativeRes = (displays.first?["NativeResolution"] as? Bool) ?? false
         let display: VMDisplayHardware = {
             switch dispHw {
             case "cirrus-vga": return .cirrus
@@ -208,6 +209,7 @@ public struct UtmImporter: Sendable {
             display: display,
             vramMB: arch == .i386 ? 32 : 64,
             dynamicResolution: false,
+            retinaMode: utmNativeRes,
             diskPath: resolvedDisk,
             diskBus: primaryBus,
             cdromISOPath: cdromISO,

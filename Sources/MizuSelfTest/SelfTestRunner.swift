@@ -39,6 +39,7 @@ struct MizuSelfTestRunner {
             ("ProcessRunner External Reattach + Sync Shutdown", testAttachAndStopAllSync),
             ("ScreenshotCodec Blank Filter + Atomic PNG Encode", testScreenshotCodec),
             ("DriverGuide Windows 95 Graphics Steps", testDriverGuide),
+            ("RetinaDisplayMath Pixel Scaling + Native Point Size", testRetinaMath),
         ]
 
         var passed = 0
@@ -339,5 +340,23 @@ struct MizuSelfTestRunner {
             throw AssertionFailure(description: "Missing linux preset")
         }
         try assertTrue(DriverGuide.make(for: linux.makeConfig("Linux", "/tmp/l.qcow2", nil)) == nil, "Linux should not need driver guide")
+    }
+
+    static func testRetinaMath() throws {
+        let hi = RetinaDisplayMath.scaledGuestSize(canvasWidth: 1024, canvasHeight: 768, retinaMode: true, backingScale: 2.0)
+        try assertEq(hi.width, 2048)
+        try assertEq(hi.height, 1536)
+
+        let std = RetinaDisplayMath.scaledGuestSize(canvasWidth: 1024, canvasHeight: 768, retinaMode: false, backingScale: 2.0)
+        try assertEq(std.width, 1024)
+        try assertEq(std.height, 768)
+
+        let ptsHi = RetinaDisplayMath.nativePointSize(guestWidth: 2048, guestHeight: 1536, retinaMode: true, backingScale: 2.0)
+        try assertEq(Int(ptsHi.width), 1024)
+        try assertEq(Int(ptsHi.height), 768)
+
+        let ptsStd = RetinaDisplayMath.nativePointSize(guestWidth: 1024, guestHeight: 768, retinaMode: false, backingScale: 2.0)
+        try assertEq(Int(ptsStd.width), 1024)
+        try assertEq(Int(ptsStd.height), 768)
     }
 }

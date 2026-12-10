@@ -56,6 +56,14 @@ extension AppModel {
         renamingVMId = id
     }
 
+    func setRetinaMode(_ id: UUID, enabled: Bool) {
+        guard let idx = vms.firstIndex(where: { $0.id == id }) else { return }
+        guard vms[idx].retinaMode != enabled else { return }
+        vms[idx].retinaMode = enabled
+        displaySessions[id]?.retinaMode = enabled
+        persist()
+    }
+
     func commitRename(_ id: UUID, newName: String) {
         renamingVMId = nil
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)

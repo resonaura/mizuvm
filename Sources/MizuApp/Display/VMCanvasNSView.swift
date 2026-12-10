@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import MizuCore
 import QuartzCore
 import SwiftUI
 
@@ -23,27 +24,27 @@ struct VMCanvasRepresentable: NSViewRepresentable {
 
 @MainActor
 final class VMCanvasNSView: NSView {
-    private weak var session: VMDisplaySession?
-    private var usesAbsoluteMouse: Bool
+    var session: VMDisplaySession?
+    var usesAbsoluteMouse: Bool
     private let displayLayer = CALayer()
     private var trackingArea: NSTrackingArea?
     private var aspectController: DisplayWindowAspectController?
 
-    private var renderedGuestWidth: Int = 1024
-    private var renderedGuestHeight: Int = 768
-    private var displayRect: CGRect = .zero
+    var renderedGuestWidth: Int = 1024
+    var renderedGuestHeight: Int = 768
+    var displayRect: CGRect = .zero
 
-    private var buttonMask: UInt8 = 0
-    private var activeModifierFlags: NSEvent.ModifierFlags = []
-    private var mouseCaptured = false
-    private var cursorIsHidden = false
-    private var captureGraceUntil: CFAbsoluteTime = 0
+    var buttonMask: UInt8 = 0
+    var activeModifierFlags: NSEvent.ModifierFlags = []
+    var mouseCaptured = false
+    var cursorIsHidden = false
+    var captureGraceUntil: CFAbsoluteTime = 0
 
     // Subpixel accumulators for captured relative and absolute pointer motion
-    private var relAccumX: Double = 0
-    private var relAccumY: Double = 0
-    private var lastAbsoluteX: Double = 512
-    private var lastAbsoluteY: Double = 384
+    var relAccumX: Double = 0
+    var relAccumY: Double = 0
+    var lastAbsoluteX: Double = 512
+    var lastAbsoluteY: Double = 384
 
     private var windowObserver: NSObjectProtocol?
 
@@ -65,7 +66,7 @@ final class VMCanvasNSView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
 
-    private var effectiveAbsolutePointer: Bool {
+    var effectiveAbsolutePointer: Bool {
         session?.isAbsolutePointer ?? usesAbsoluteMouse
     }
 
@@ -90,15 +91,24 @@ final class VMCanvasNSView: NSView {
         if let ctrl = aspectController {
             let lockChanged = ctrl.lockAspectRatio != newSession.lockAspectRatio
             let modeChanged = ctrl.scaleMode != newSession.scaleMode
+            let retinaChanged = ctrl.retinaMode != newSession.retinaMode
             ctrl.lockAspectRatio = newSession.lockAspectRatio
             ctrl.scaleMode = newSession.scaleMode
-            if (lockChanged || modeChanged) && newSession.isConnected {
+            ctrl.retinaMode = newSession.retinaMode
+            ctrl.backingScaleFactor = window?.backingScaleFactor ?? newSession.backingScaleFactor
+            if (lockChanged || modeChanged || retinaChanged) && newSession.isConnected {
                 ctrl.updateGuestResolution(
                     width: renderedGuestWidth,
                     height: renderedGuestHeight,
-                    forceNative1x: newSession.scaleMode == .actualSize,
+                    forceNative1x: newSession.scaleMode == .actualSize || retinaChanged,
                     animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                 )
+                if retinaChanged && newSession.dynamicResolution && !newSession.lockAspectRatio {
+                    newSession.scheduleGuestResize(
+                        canvasWidth: Int(bounds.width),
+                        canvasHeight: Int(bounds.height)
+                    )
+                }
             }
         }
         if newSession.isMouseCaptured != mouseCaptured {
@@ -152,11 +162,15 @@ final class VMCanvasNSView: NSView {
         if let win = window {
             win.acceptsMouseMovedEvents = true
             win.makeFirstResponder(self)
+            let backing = max(1.0, win.backingScaleFactor)
+            session?.backingScaleFactor = backing
             let ctrl = DisplayWindowAspectController(window: win, canvasView: self)
             ctrl.guestWidth = renderedGuestWidth
             ctrl.guestHeight = renderedGuestHeight
             ctrl.lockAspectRatio = session?.lockAspectRatio ?? true
             ctrl.scaleMode = session?.scaleMode ?? .fit
+            ctrl.retinaMode = session?.retinaMode ?? false
+            ctrl.backingScaleFactor = backing
             aspectController = ctrl
 
             if session?.isConnected == true {
@@ -176,6 +190,26 @@ final class VMCanvasNSView: NSView {
                 Task { @MainActor [weak self] in
                     self?.releaseMouseCapture()
                 }
+            }
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        let backing = max(1.0, window?.backingScaleFactor ?? 1.0)
+        session?.backingScaleFactor = backing
+        aspectController?.backingScaleFactor = backing
+        layoutDisplayLayer()
+        if let session, session.isConnected, session.retinaMode {
+            if session.scaleMode == .actualSize {
+                aspectController?.updateGuestResolution(
+                    width: renderedGuestWidth,
+                    height: renderedGuestHeight,
+                    forceNative1x: true,
+                    animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                )
+            } else if session.dynamicResolution && !session.lockAspectRatio {
+                session.scheduleGuestResize(canvasWidth: Int(bounds.width), canvasHeight: Int(bounds.height))
             }
         }
     }
@@ -203,9 +237,16 @@ final class VMCanvasNSView: NSView {
         if let session,
            session.isConnected,
            session.dynamicResolution,
-           !session.lockAspectRatio,
-           bounds.width >= 640, bounds.height >= 480 {
-            session.scheduleGuestResize(width: Int(bounds.width), height: Int(bounds.height))
+           !session.lockAspectRatio {
+            let scaled = RetinaDisplayMath.scaledGuestSize(
+                canvasWidth: Int(bounds.width),
+                canvasHeight: Int(bounds.height),
+                retinaMode: session.retinaMode,
+                backingScale: window?.backingScaleFactor ?? session.backingScaleFactor
+            )
+            if bounds.width >= 320, bounds.height >= 240, scaled.width >= 640, scaled.height >= 480 {
+                session.scheduleGuestResize(canvasWidth: Int(bounds.width), canvasHeight: Int(bounds.height))
+            }
         }
     }
 
@@ -236,13 +277,21 @@ final class VMCanvasNSView: NSView {
         let bw = max(1, bounds.width)
         let bh = max(1, bounds.height)
         let mode = session?.scaleMode ?? .fit
+        let backing = max(1.0, window?.backingScaleFactor ?? session?.backingScaleFactor ?? 1.0)
+        let isRetina = session?.retinaMode ?? false
 
         let targetRect: CGRect
         switch mode {
         case .actualSize:
-            let x = floor((bw - gw) * 0.5)
-            let y = floor((bh - gh) * 0.5)
-            targetRect = CGRect(x: x, y: y, width: gw, height: gh)
+            let native = RetinaDisplayMath.nativePointSize(
+                guestWidth: Int(gw),
+                guestHeight: Int(gh),
+                retinaMode: isRetina,
+                backingScale: backing
+            )
+            let x = floor((bw - native.width) * 0.5)
+            let y = floor((bh - native.height) * 0.5)
+            targetRect = CGRect(x: x, y: y, width: native.width, height: native.height)
         case .fill:
             targetRect = bounds
         case .fit:
@@ -255,9 +304,10 @@ final class VMCanvasNSView: NSView {
         }
 
         displayRect = targetRect
+        layer?.contentsScale = backing
+        displayLayer.contentsScale = backing
         displayLayer.frame = targetRect
 
-        let backing = window?.backingScaleFactor ?? 1.0
         let physScaleX = (targetRect.width * backing) / gw
         let physScaleY = (targetRect.height * backing) / gh
         let isInteger = abs(physScaleX - round(physScaleX)) < 0.02 && abs(physScaleY - round(physScaleY)) < 0.02
@@ -265,211 +315,24 @@ final class VMCanvasNSView: NSView {
         displayLayer.minificationFilter = .trilinear
     }
 
-    // MARK: - Mouse Capture & Accurate Pointer Mapping
+    // MARK: - Input Overrides (helpers live in VMCanvasNSView+Input.swift)
 
-    func setMouseCapture(_ capture: Bool) {
-        guard capture != mouseCaptured else { return }
-        mouseCaptured = capture
-        session?.isMouseCaptured = capture
-        relAccumX = 0
-        relAccumY = 0
-
-        if capture {
-            window?.makeFirstResponder(self)
-            warpCursorToCanvasCenter()
-            captureGraceUntil = CFAbsoluteTimeGetCurrent() + 0.05
-            CGAssociateMouseAndMouseCursorPosition(0)
-            if !cursorIsHidden {
-                NSCursor.hide()
-                cursorIsHidden = true
-            }
-        } else {
-            CGAssociateMouseAndMouseCursorPosition(1)
-            if cursorIsHidden {
-                NSCursor.unhide()
-                cursorIsHidden = false
-            }
-        }
-    }
-
-    func releaseMouseCapture() {
-        setMouseCapture(false)
-    }
-
-    /// Moves the host cursor inside the display canvas before disassociating so clicks
-    /// initiated from the toolbar or Touch Bar immediately route to this view.
-    private func warpCursorToCanvasCenter() {
-        guard let win = window, let primaryScreen = NSScreen.screens.first else { return }
-        let localCenter = NSPoint(x: bounds.midX, y: bounds.midY)
-        let winPt = convert(localCenter, to: nil)
-        let screenPt = win.convertPoint(toScreen: winPt)
-        let cgPt = CGPoint(x: screenPt.x, y: primaryScreen.frame.height - screenPt.y)
-        CGWarpMouseCursorPosition(cgPt)
-    }
-
-    private func absoluteGuestPoint(from event: NSEvent, requireInsideRect: Bool) -> (Int, Int)? {
-        let rect = displayRect
-        guard rect.width > 0, rect.height > 0 else { return nil }
-        let pt = convert(event.locationInWindow, from: nil)
-        if requireInsideRect && !rect.contains(pt) {
-            return nil
-        }
-        let gw = Double(max(1, renderedGuestWidth))
-        let gh = Double(max(1, renderedGuestHeight))
-        let nx = max(0.0, min(1.0, (Double(pt.x) - Double(rect.minX)) / Double(rect.width)))
-        let ny = max(0.0, min(1.0, (Double(pt.y) - Double(rect.minY)) / Double(rect.height)))
-        let gx = Int(round(nx * (gw - 1)))
-        let gy = Int(round(ny * (gh - 1)))
-        lastAbsoluteX = Double(gx)
-        lastAbsoluteY = Double(gy)
-        return (gx, gy)
-    }
-
-    private func sendPointerMotion(_ event: NSEvent, isDrag: Bool) {
-        guard let session, session.isConnected else { return }
-
-        if effectiveAbsolutePointer {
-            if mouseCaptured {
-                if CFAbsoluteTimeGetCurrent() < captureGraceUntil { return }
-                let gw = Double(max(1, renderedGuestWidth))
-                let gh = Double(max(1, renderedGuestHeight))
-                let scaleX = displayRect.width > 0 ? (gw / Double(displayRect.width)) : 1.0
-                let scaleY = displayRect.height > 0 ? (gh / Double(displayRect.height)) : 1.0
-                lastAbsoluteX = max(0, min(gw - 1, lastAbsoluteX + Double(event.deltaX) * scaleX))
-                lastAbsoluteY = max(0, min(gh - 1, lastAbsoluteY + Double(event.deltaY) * scaleY))
-                session.sendPointer(x: Int(round(lastAbsoluteX)), y: Int(round(lastAbsoluteY)), buttonMask: buttonMask)
-            } else if let (gx, gy) = absoluteGuestPoint(from: event, requireInsideRect: !isDrag) {
-                session.sendPointer(x: gx, y: gy, buttonMask: buttonMask)
-            }
-            return
-        }
-
-        // Relative PS/2 pointer mode (Windows 95 / 98 / ME, BIOS, DOS, games):
-        // Never emit pointer motion until captured so the guest cursor never drifts away.
-        guard mouseCaptured else { return }
-        if CFAbsoluteTimeGetCurrent() < captureGraceUntil { return }
-        relAccumX += Double(event.deltaX)
-        relAccumY += Double(event.deltaY)
-        let dx = Int(relAccumX.rounded(.towardZero))
-        let dy = Int(relAccumY.rounded(.towardZero))
-        if dx != 0 || dy != 0 {
-            relAccumX -= Double(dx)
-            relAccumY -= Double(dy)
-            session.sendRelativePointer(dx: dx, dy: dy, buttonMask: buttonMask)
-        }
-    }
-
-    private func sendPointerButtons(_ event: NSEvent) {
-        guard let session, session.isConnected else { return }
-        if effectiveAbsolutePointer {
-            if mouseCaptured {
-                session.sendPointer(x: Int(round(lastAbsoluteX)), y: Int(round(lastAbsoluteY)), buttonMask: buttonMask)
-            } else if let (gx, gy) = absoluteGuestPoint(from: event, requireInsideRect: false) {
-                session.sendPointer(x: gx, y: gy, buttonMask: buttonMask)
-            }
-        } else if mouseCaptured {
-            session.sendRelativePointer(dx: 0, dy: 0, buttonMask: buttonMask)
-        }
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        sendPointerMotion(event, isDrag: false)
-    }
-
-    private func handleButtonDown(_ bit: UInt8, event: NSEvent) {
-        window?.makeFirstResponder(self)
-        if !effectiveAbsolutePointer && !mouseCaptured {
-            setMouseCapture(true)
-            return
-        }
-        buttonMask |= bit
-        sendPointerButtons(event)
-    }
-
-    private func handleButtonUp(_ bit: UInt8, event: NSEvent) {
-        guard effectiveAbsolutePointer || mouseCaptured else { return }
-        buttonMask &= ~bit
-        sendPointerButtons(event)
-    }
-
+    override func mouseMoved(with event: NSEvent) { sendPointerMotion(event, isDrag: false) }
     override func mouseDown(with event: NSEvent) { handleButtonDown(0x01, event: event) }
     override func mouseUp(with event: NSEvent) { handleButtonUp(0x01, event: event) }
     override func mouseDragged(with event: NSEvent) { sendPointerMotion(event, isDrag: true) }
-
     override func rightMouseDown(with event: NSEvent) { handleButtonDown(0x04, event: event) }
     override func rightMouseUp(with event: NSEvent) { handleButtonUp(0x04, event: event) }
     override func rightMouseDragged(with event: NSEvent) { sendPointerMotion(event, isDrag: true) }
-
     override func otherMouseDown(with event: NSEvent) { handleButtonDown(0x02, event: event) }
     override func otherMouseUp(with event: NSEvent) { handleButtonUp(0x02, event: event) }
     override func otherMouseDragged(with event: NSEvent) { sendPointerMotion(event, isDrag: true) }
-
-    override func scrollWheel(with event: NSEvent) {
-        guard let session, session.isConnected else { return }
-        let dy = event.scrollingDeltaY
-        guard abs(dy) > 0.1 else { return }
-        let wheelBit: UInt8 = dy > 0 ? 0x08 : 0x10
-
-        if effectiveAbsolutePointer {
-            if mouseCaptured {
-                let x = Int(round(lastAbsoluteX))
-                let y = Int(round(lastAbsoluteY))
-                session.sendPointer(x: x, y: y, buttonMask: buttonMask | wheelBit)
-                session.sendPointer(x: x, y: y, buttonMask: buttonMask)
-            } else if let (gx, gy) = absoluteGuestPoint(from: event, requireInsideRect: true) {
-                session.sendPointer(x: gx, y: gy, buttonMask: buttonMask | wheelBit)
-                session.sendPointer(x: gx, y: gy, buttonMask: buttonMask)
-            }
-        } else if mouseCaptured {
-            session.sendRelativePointer(dx: 0, dy: 0, buttonMask: buttonMask | wheelBit)
-            session.sendRelativePointer(dx: 0, dy: 0, buttonMask: buttonMask)
-        }
-    }
-
-    // MARK: - Keyboard Input
+    override func scrollWheel(with event: NSEvent) { handleScrollWheel(event) }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if !mouseCaptured && event.modifierFlags.contains(.command) {
-            let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-            if ["q", "w", "m", "h", ","].contains(chars) {
-                return super.performKeyEquivalent(with: event)
-            }
-        }
-        keyDown(with: event)
-        return true
+        handlePerformKeyEquivalent(event) ? true : super.performKeyEquivalent(with: event)
     }
-
-    override func keyDown(with event: NSEvent) {
-        let scalar = event.charactersIgnoringModifiers?.unicodeScalars.first?.value
-        session?.sendKey(down: true, macKeyCode: event.keyCode, unicodeScalar: scalar)
-    }
-
-    override func keyUp(with event: NSEvent) {
-        let scalar = event.charactersIgnoringModifiers?.unicodeScalars.first?.value
-        session?.sendKey(down: false, macKeyCode: event.keyCode, unicodeScalar: scalar)
-    }
-
-    override func flagsChanged(with event: NSEvent) {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-
-        if mouseCaptured && flags.contains([.control, .option]) {
-            releaseMouseCapture()
-            activeModifierFlags = flags
-            return
-        }
-
-        let kc = event.keyCode
-        let isDown: Bool
-        switch kc {
-        case 0x38, 0x3C: isDown = flags.contains(.shift)
-        case 0x3B, 0x3E: isDown = flags.contains(.control)
-        case 0x3A, 0x3D: isDown = flags.contains(.option)
-        case 0x37, 0x36: isDown = flags.contains(.command)
-        case 0x39:       isDown = flags.contains(.capsLock)
-        default:
-            isDown = flags.rawValue > activeModifierFlags.rawValue
-        }
-        activeModifierFlags = flags
-        session?.sendKey(down: isDown, macKeyCode: kc)
-    }
+    override func keyDown(with event: NSEvent) { handleKeyDown(event) }
+    override func keyUp(with event: NSEvent) { handleKeyUp(event) }
+    override func flagsChanged(with event: NSEvent) { handleFlagsChanged(event) }
 }

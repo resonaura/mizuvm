@@ -336,6 +336,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
     public var vramMB: Int
     public var vgpuGeneration: Int
     public var dynamicResolution: Bool
+    public var retinaMode: Bool
 
     public var diskPath: String
     public var diskBus: VMDiskBus
@@ -385,6 +386,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         vramMB: Int = 256,
         vgpuGeneration: Int = 9,
         dynamicResolution: Bool = true,
+        retinaMode: Bool = false,
         diskPath: String,
         diskBus: VMDiskBus = .ide,
         cdromISOPath: String? = nil,
@@ -423,6 +425,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         self.vramMB = vramMB
         self.vgpuGeneration = vgpuGeneration
         self.dynamicResolution = dynamicResolution
+        self.retinaMode = retinaMode
         self.diskPath = diskPath
         self.diskBus = diskBus
         self.cdromISOPath = cdromISOPath
@@ -464,6 +467,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         vramMB = try c.decodeIfPresent(Int.self, forKey: .vramMB) ?? 64
         vgpuGeneration = try c.decodeIfPresent(Int.self, forKey: .vgpuGeneration) ?? 9
         dynamicResolution = try c.decodeIfPresent(Bool.self, forKey: .dynamicResolution) ?? false
+        retinaMode = try c.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
         diskPath = try c.decode(String.self, forKey: .diskPath)
         diskBus = try c.decodeIfPresent(VMDiskBus.self, forKey: .diskBus) ?? .ide
         cdromISOPath = try c.decodeIfPresent(String.self, forKey: .cdromISOPath)
