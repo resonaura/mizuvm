@@ -78,12 +78,55 @@ public struct RuntimeLocator: Sendable {
         return nil
     }
 
+    public func locateQemuShareDir() -> String? {
+        let fm = FileManager.default
+        for candidate in ["/opt/homebrew/share/qemu", "/usr/local/share/qemu", "/usr/share/qemu"] {
+            if fm.fileExists(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    /// Locates EDK2 UEFI firmware (`code.fd` + optional `vars.fd` template) for ARM64 / x86_64 / i386.
+    public func locateUEFIFirmware(for architecture: VMArchitecture) -> (code: String, varsTemplate: String?)? {
+        let fm = FileManager.default
+        let codeNames: [String]
+        let varsNames: [String]
+        switch architecture {
+        case .aarch64:
+            codeNames = ["edk2-aarch64-code.fd"]
+            varsNames = ["edk2-arm-vars.fd"]
+        case .x86_64:
+            codeNames = ["edk2-x86_64-code.fd", "edk2-x86_64-secure-code.fd"]
+            varsNames = ["edk2-i386-vars.fd"]
+        case .i386:
+            codeNames = ["edk2-i386-code.fd"]
+            varsNames = ["edk2-i386-vars.fd"]
+        }
+        let dirs = ["/opt/homebrew/share/qemu", "/usr/local/share/qemu", "/usr/share/qemu"]
+        for dir in dirs {
+            for code in codeNames {
+                let codePath = "\(dir)/\(code)"
+                if fm.fileExists(atPath: codePath) {
+                    let varsPath = varsNames.map { "\(dir)/\($0)" }.first { fm.fileExists(atPath: $0) }
+                    return (code: codePath, varsTemplate: varsPath)
+                }
+            }
+        }
+        return nil
+    }
+
     public func locateQemuBinary(for architecture: VMArchitecture, backend: VMBackend, customAeroRoot: String? = nil) -> String? {
         if backend == .aero3d && (architecture == .x86_64 || architecture == .i386) {
             return locateAeroRuntime(customRoot: customAeroRoot)?.qemuX86_64
         }
         let name = architecture.qemuBinaryName
+        #if arch(x86_64)
+        let prefixes = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"]
+        #else
         let prefixes = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+        #endif
         let fm = FileManager.default
         for prefix in prefixes {
             let candidate = "\(prefix)/\(name)"

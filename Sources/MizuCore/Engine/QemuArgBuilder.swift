@@ -98,14 +98,10 @@ public struct QemuArgBuilder: Sendable {
             if fm.fileExists(atPath: aero.shareDir) {
                 args.append(contentsOf: ["-L", aero.shareDir])
             }
-            if useNativeVnc {
-                // Aero runtime trims keymaps/; add Homebrew/system QEMU share dir so `-vnc` finds keymaps/en-us
-                for extraShare in ["/opt/homebrew/share/qemu", "/usr/local/share/qemu", "/usr/share/qemu"] {
-                    if fm.fileExists(atPath: "\(extraShare)/keymaps/en-us") {
-                        args.append(contentsOf: ["-L", extraShare])
-                        break
-                    }
-                }
+            // Always append system QEMU share dir so ROMs (efi-pcnet.rom for Win95/NT4)
+            // and VNC keymaps (keymaps/en-us) resolve cleanly under Aero QEMU.
+            if let extraShare = locator.locateQemuShareDir() {
+                args.append(contentsOf: ["-L", extraShare])
             }
             applyAeroEnvironment(
                 env: &env,
@@ -120,23 +116,40 @@ public struct QemuArgBuilder: Sendable {
         args.append(contentsOf: machineArgs(config: config, isAero: isAero))
         args.append(contentsOf: accelArgs(config: config))
 
+        // UEFI Firmware (required for ARM64 Windows 10/11 & Linux, optional for x86_64 Win10/11)
+        if config.useUEFI, let fw = locator.locateUEFIFirmware(for: config.architecture) {
+            args.append(contentsOf: ["-drive", "if=pflash,format=raw,readonly=on,file=\(fw.code)"])
+            if let varsTemplate = fw.varsTemplate {
+                let nvramDir = URL(fileURLWithPath: logsDir).deletingLastPathComponent().appendingPathComponent("nvram").path
+                try? fm.createDirectory(atPath: nvramDir, withIntermediateDirectories: true)
+                let vmVars = "\(nvramDir)/\(config.id.uuidString.lowercased())-vars.fd"
+                if !fm.fileExists(atPath: vmVars) {
+                    try? fm.copyItem(atPath: varsTemplate, toPath: vmVars)
+                }
+                if fm.fileExists(atPath: vmVars) {
+                    args.append(contentsOf: ["-drive", "if=pflash,format=raw,file=\(vmVars)"])
+                }
+            }
+        }
+
         // CPU & SMP
+        let isNativeHvf = config.useHypervisor && config.architecture.canVirtualizeOnCurrentHost
         let cpu = config.cpuModel.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cpu.isEmpty && cpu != "default" {
             args.append(contentsOf: ["-cpu", cpu])
-        } else if config.architecture == .aarch64 && config.useHypervisor {
+        } else if isNativeHvf {
             args.append(contentsOf: ["-cpu", "host"])
         }
 
         let cores = max(1, config.cpuCores)
         args.append(contentsOf: ["-smp", "\(cores),sockets=1,cores=\(cores),threads=1"])
-        args.append(contentsOf: ["-m", "\(max(64, config.memoryMB))"])
+        args.append(contentsOf: ["-m", "\(max(16, config.memoryMB))"])
 
         if config.rtcLocalTime {
             args.append(contentsOf: ["-rtc", "base=localtime"])
         }
 
-        // Aero requires VMware SMBIOS so vm3dmp.sys activates WDDM 3D cleanly
+        // Aero requires VMware SMBIOS so vm3dmp.sys / vmdisp9x activates 3D cleanly
         if isAero {
             args.append(contentsOf: [
                 "-smbios", "type=1,manufacturer=VMware,product=VMware Virtual Platform"
@@ -151,10 +164,17 @@ public struct QemuArgBuilder: Sendable {
 
         // Boot order
         let bootOrder = config.bootFromCD ? "dc" : "c"
-        args.append(contentsOf: ["-boot", "order=\(bootOrder),menu=on"])
+        if config.architecture != .aarch64 {
+            args.append(contentsOf: ["-boot", "order=\(bootOrder),menu=on"])
+        }
 
         // Input
-        if config.usbTablet {
+        if config.architecture == .aarch64 {
+            args.append(contentsOf: ["-device", "qemu-xhci", "-device", "usb-kbd"])
+            if config.usbTablet {
+                args.append(contentsOf: ["-device", "usb-tablet"])
+            }
+        } else if config.usbTablet {
             args.append(contentsOf: ["-usb", "-device", "usb-tablet"])
         }
 
@@ -193,8 +213,7 @@ public struct QemuArgBuilder: Sendable {
     private func machineArgs(config: VMConfig, isAero: Bool) -> [String] {
         if isAero {
             let base = config.machine == .q35 ? "q35" : "pc"
-            let isWin9x = config.osFamily == .windows95 || config.osFamily == .windows98 || config.osFamily == .windowsME
-            return ["-M", isWin9x ? "\(base),vmport=on" : "\(base),vmport=on,hpet=on"]
+            return ["-M", config.osFamily.isWin9xOrDOS ? "\(base),vmport=on" : "\(base),vmport=on,hpet=on"]
         }
         switch config.machine {
         case .pc:
@@ -202,19 +221,23 @@ public struct QemuArgBuilder: Sendable {
         case .q35:
             return ["-M", "q35"]
         case .virt:
-            return ["-M", "virt"]
+            return ["-M", "virt,highmem=on"]
         }
     }
 
     private func accelArgs(config: VMConfig) -> [String] {
-        if config.useHypervisor && config.architecture == .aarch64 {
+        // Native Apple Hypervisor.framework (HVF) on Apple Silicon (ARM64) AND Intel Macs (x86/x86_64)
+        if config.useHypervisor && config.architecture.canVirtualizeOnCurrentHost {
             return ["-accel", "hvf"]
         }
         var parts = ["tcg"]
         if config.forceMulticore && config.cpuCores > 1 {
             parts.append("thread=multi")
+        } else {
+            // Single-core guests avoid MTTCG atomic memory-barrier overhead
+            parts.append("thread=single")
         }
-        let tb = config.jitCacheMB > 0 ? config.jitCacheMB : max(128, config.memoryMB / 4)
+        let tb = config.jitCacheMB > 0 ? config.jitCacheMB : min(512, max(256, config.memoryMB / 2))
         parts.append("tb-size=\(tb)")
         return ["-accel", parts.joined(separator: ",")]
     }
@@ -232,8 +255,8 @@ public struct QemuArgBuilder: Sendable {
 
         out.append(contentsOf: ["-vga", "none"])
         if isAero {
-            let vram = max(64, config.vramMB)
-            let vgpu = max(8, config.vgpuGeneration)
+            let vram = max(32, config.vramMB)
+            let vgpu = max(9, config.vgpuGeneration)
             out.append(contentsOf: ["-device", "vmvga,vgpu=\(vgpu),debug=off,vgamem_mb=\(vram)"])
         } else {
             switch config.display {
@@ -244,7 +267,7 @@ public struct QemuArgBuilder: Sendable {
             case .cirrus:
                 out.append(contentsOf: ["-device", "cirrus-vga"])
             case .virtioVGA:
-                out.append(contentsOf: ["-device", "virtio-vga"])
+                out.append(contentsOf: ["-device", config.architecture == .aarch64 ? "virtio-gpu-pci" : "virtio-vga"])
             case .ramfb:
                 out.append(contentsOf: ["-device", "ramfb"])
             }
@@ -263,21 +286,21 @@ public struct QemuArgBuilder: Sendable {
             }
         }
 
-        // Primary disk
+        // Primary disk (writeback + threaded AIO for 3-5x faster guest disk I/O)
         if !config.diskPath.isEmpty {
             let fmt = config.diskPath.lowercased().hasSuffix(".raw") || config.diskPath.lowercased().hasSuffix(".img") ? "raw" : "qcow2"
             switch config.diskBus {
             case .ide:
-                out.append(contentsOf: ["-drive", "file=\(config.diskPath),format=\(fmt),if=ide,index=0"])
+                out.append(contentsOf: ["-drive", "file=\(config.diskPath),format=\(fmt),if=ide,index=0,cache=writeback,aio=threads"])
             case .ahci:
                 ensureAHCI()
                 out.append(contentsOf: [
-                    "-drive", "file=\(config.diskPath),format=\(fmt),if=none,id=hd0,cache=writeback",
+                    "-drive", "file=\(config.diskPath),format=\(fmt),if=none,id=hd0,cache=writeback,aio=threads,discard=unmap",
                     "-device", "ide-hd,drive=hd0,bus=ahci0.0,bootindex=0",
                 ])
             case .virtio:
                 out.append(contentsOf: [
-                    "-drive", "file=\(config.diskPath),format=\(fmt),if=none,id=hd0",
+                    "-drive", "file=\(config.diskPath),format=\(fmt),if=none,id=hd0,cache=writeback,aio=threads,discard=unmap",
                     "-device", "virtio-blk-pci,drive=hd0,bootindex=0",
                 ])
             }
@@ -317,7 +340,7 @@ public struct QemuArgBuilder: Sendable {
             out.append(contentsOf: ["-drive", "if=none,id=cd0,media=cdrom,readonly=on"])
         }
         if config.architecture == .aarch64 {
-            out.append(contentsOf: ["-device", "scsi-cd,drive=cd0,id=cdrom"])
+            out.append(contentsOf: ["-device", "virtio-scsi-pci,id=scsi0", "-device", "scsi-cd,drive=cd0,id=cdrom,bus=scsi0.0"])
         } else if config.diskBus == .ahci {
             ensureAHCI()
             out.append(contentsOf: ["-device", "ide-cd,drive=cd0,id=cdrom,bus=ahci0.\(ahciPort)"])

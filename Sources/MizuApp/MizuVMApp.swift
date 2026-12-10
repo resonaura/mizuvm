@@ -41,13 +41,17 @@ struct MizuVMApp: App {
         WindowGroup("MizuVM") {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 940, minHeight: 620)
+                .frame(minWidth: 940, idealWidth: 1120, minHeight: 620, idealHeight: 720)
                 .onAppear {
                     delegate.model = model
+                    let appModel = model
+                    appModel.openDisplayWindowAction = { [weak appModel] id in
+                        guard let appModel else { return }
+                        DisplayWindowManager.shared.open(vmId: id, model: appModel)
+                    }
                 }
         }
         .windowStyle(.automatic)
-        .defaultSize(width: 1120, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Virtual Machine…") {
@@ -107,15 +111,5 @@ struct MizuVMApp: App {
                 .disabled(model.selectedVM.map { !model.canMoveVM($0.id, delta: 1) } ?? true)
             }
         }
-
-        WindowGroup(id: "vm-display", for: UUID.self) { $vmId in
-            if let vmId {
-                VMDisplayWindow(vmId: vmId)
-                    .environmentObject(model)
-            }
-        }
-        .windowStyle(.automatic)
-        .windowToolbarStyle(.unified(showsTitle: true))
-        .defaultSize(width: 1024, height: 768)
     }
 }

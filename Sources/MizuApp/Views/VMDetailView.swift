@@ -297,9 +297,13 @@ struct VMDetailView: View {
             return "\(URL(fileURLWithPath: vm.diskPath).lastPathComponent) • \(vm.diskBus.rawValue.uppercased())"
         }()
 
+        let isNativeHvf = vm.useHypervisor && vm.architecture.canVirtualizeOnCurrentHost
+        let accelLabel = isNativeHvf ? "HVF" : "\(vm.jitCacheMB) MB JIT"
+        let fwTag = vm.useUEFI ? " • UEFI" : ""
+
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            infoTile("System", "\(vm.architecture.rawValue) • \(vm.cpuModel) • \(vm.cpuCores) cores", icon: "cpu")
-            infoTile("Memory", "\(MizuTheme.formatMB(vm.memoryMB)) • \(vm.useHypervisor ? "HVF" : "\(vm.jitCacheMB) MB JIT")", icon: "memorychip")
+            infoTile("System", "\(vm.architecture.shortLabel) • \(vm.cpuModel) • \(vm.cpuCores) cores\(fwTag)", icon: "cpu")
+            infoTile("Memory", "\(MizuTheme.formatMB(vm.memoryMB)) • \(accelLabel)", icon: "memorychip")
             infoTile("Display", vm.backend == .aero3d ? "SVGA 3D (Metal) • \(vm.vramMB) MB" : "\(vm.display.rawValue) • \(vm.vramMB) MB", icon: "display")
             infoTile("Storage", diskLabel, icon: "internaldrive")
             infoTile("Audio & Network", "\(vm.audio.rawValue) • \(vm.network.rawValue)", icon: "network")
@@ -322,7 +326,7 @@ struct VMDetailView: View {
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .contentTransition(.numericText())
+                        .mizuNumericContentTransition()
                         .animation(reduceMotion ? nil : MizuMotion.quick, value: value)
                 }
                 Spacer(minLength: 0)
@@ -420,13 +424,13 @@ struct VMDetailView: View {
                     }
                     .padding(14)
                 }
-                .onChange(of: state.logLines.count) { _, newCount in
+                .mizuOnChange(of: state.logLines.count) { newCount in
                     if newCount > 0 {
                         proxy.scrollTo(newCount - 1, anchor: .bottom)
                     }
                 }
             }
-            .background(Color(nsColor: .quaternarySystemFill))
+            .background(MizuColors.quaternaryFill)
         }
     }
 }

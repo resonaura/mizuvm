@@ -6,20 +6,65 @@ on:
   pull_request:
 
 jobs:
-  build-and-test:
+  apple-silicon-and-universal:
+    name: Apple Silicon + Universal + Legacy macOS 12
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Install QEMU for arg builder checks
         run: brew install qemu
-      - name: Run unit tests (XCTest)
+      - name: Run unit tests (XCTest — arm64)
         run: swift test
-      - name: Run self-tests
+      - name: Run self-tests (arm64)
         run: swift run MizuSelfTest
-      - name: Build release MizuVM.app bundle
-        run: ./scripts/bundle-app.sh
-      - name: Upload MizuVM.app artifact
+      - name: Build Apple Silicon MizuVM.app (macOS 14+ Modern)
+        run: |
+          ./scripts/bundle-app.sh --arch arm64 --min-macos 14.0 --out build/MizuVM-arm64.app
+          codesign --verify --deep --strict build/MizuVM-arm64.app
+      - name: Build Universal MizuVM.app (arm64 + x86_64, macOS 12+)
+        run: |
+          ./scripts/bundle-app.sh --arch universal --min-macos 12.0 --out build/MizuVM-universal.app
+          codesign --verify --deep --strict build/MizuVM-universal.app
+          lipo -info build/MizuVM-universal.app/Contents/MacOS/MizuVM | grep -q "x86_64"
+          lipo -info build/MizuVM-universal.app/Contents/MacOS/MizuVM | grep -q "arm64"
+      - name: Build Legacy Intel MizuVM.app (x86_64, macOS 12 Monterey+)
+        run: |
+          ./scripts/bundle-app.sh --arch x86_64 --min-macos 12.0 --compat-ui --out build/MizuVM-legacy-intel.app
+          codesign --verify --deep --strict build/MizuVM-legacy-intel.app
+          lipo -info build/MizuVM-legacy-intel.app/Contents/MacOS/MizuVM | grep -q "x86_64"
+      - name: Upload Apple Silicon build (macOS 14+)
         uses: actions/upload-artifact@v4
         with:
-          name: MizuVM-macos-arm64
-          path: build/MizuVM.app
+          name: MizuVM-macos14-apple-silicon
+          path: build/MizuVM-arm64.app
+      - name: Upload Universal build (macOS 12+ Apple Silicon & Intel)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MizuVM-macos12-universal
+          path: build/MizuVM-universal.app
+      - name: Upload Legacy Intel build (macOS 12–13 Intel)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MizuVM-macos12-legacy-intel
+          path: build/MizuVM-legacy-intel.app
+
+  intel-x86_64-native:
+    name: Intel Mac (x86_64) Native Test & Build
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU for arg builder checks
+        run: brew install qemu
+      - name: Run unit tests (XCTest — Intel x86_64)
+        run: swift test
+      - name: Run self-tests (Intel x86_64)
+        run: swift run MizuSelfTest
+      - name: Build native Intel MizuVM.app (macOS 12+)
+        run: |
+          ./scripts/bundle-app.sh --arch x86_64 --min-macos 12.0 --out build/MizuVM-intel.app
+          codesign --verify --deep --strict build/MizuVM-intel.app
+      - name: Upload Intel Mac build (macOS 12+ x86_64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MizuVM-macos12-intel-x86_64
+          path: build/MizuVM-intel.app

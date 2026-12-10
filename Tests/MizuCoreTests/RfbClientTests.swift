@@ -110,7 +110,7 @@ final class RfbClientTests: XCTestCase {
             fbu.append(contentsOf: [0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0]) // x=0,y=0,w=2,h=2,enc=0
             for _ in 0..<4 { fbu.append(contentsOf: [0xFF, 0x80, 0x10, 0x00]) }
             send(fbu)
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(nanoseconds: 200_000_000)
         }
 
         let gotFrame = LockedBox<RfbFramebuffer?>(nil)
@@ -129,7 +129,7 @@ final class RfbClientTests: XCTestCase {
 
         for _ in 0..<40 {
             if gotFrame.get() != nil { break }
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(nanoseconds: 50_000_000)
         }
         client.stop()
         await serverTask.value

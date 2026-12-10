@@ -297,11 +297,11 @@ extension AppModel {
                 _ = Darwin.kill(pid, SIGTERM)
                 for _ in 0..<25 {
                     if Darwin.kill(pid, 0) != 0 { break }
-                    try? await Task.sleep(for: .milliseconds(100))
+                    try? await Task.sleep(nanoseconds: 100_000_000)
                 }
                 if Darwin.kill(pid, 0) == 0 {
                     _ = Darwin.kill(pid, SIGKILL)
-                    try? await Task.sleep(for: .milliseconds(200))
+                    try? await Task.sleep(nanoseconds: 200_000_000)
                 }
             }
             await MainActor.run { [weak self] in

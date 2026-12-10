@@ -377,7 +377,7 @@ final class AppModel: ObservableObject {
     func showToast(_ msg: String) {
         toastMessage = msg
         Task {
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
             if toastMessage == msg {
                 toastMessage = nil
             }

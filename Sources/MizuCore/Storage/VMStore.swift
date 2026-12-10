@@ -88,11 +88,16 @@ public final class VMStore: Sendable {
     public func recommendedDriverISO(for osFamily: VMOSFamily) -> String? {
         let name: String
         switch osFamily {
-        case .windowsVista, .windows7: name = "mizu-drivers-vista.iso"
-        case .windowsXP, .windows2000: name = "mizu-drivers-xp.iso"
-        case .windows98, .windowsME: name = "mizu-drivers-win98-me.iso"
-        case .windows95: name = "mizu-drivers-win95.iso"
-        case .linux, .other: return nil
+        case .windowsVista, .windows7, .windows8, .windows10, .windows11:
+            name = "mizu-drivers-vista.iso"
+        case .windowsXP, .windows2000, .windowsNT4:
+            name = "mizu-drivers-xp.iso"
+        case .windows98, .windowsME:
+            name = "mizu-drivers-win98-me.iso"
+        case .windows95:
+            name = "mizu-drivers-win95.iso"
+        case .windows311, .linux, .other:
+            return nil
         }
         let path = "\(driversDir)/\(name)"
         return FileManager.default.fileExists(atPath: path) ? path : nil
@@ -214,11 +219,16 @@ public final class VMStore: Sendable {
                     if let driverISO = recommendedDriverISO(for: cfg.osFamily) {
                         cfg.cdromISOPath = driverISO
                     }
-                    if aero != nil && (cfg.osFamily == .windowsXP || cfg.osFamily == .windows98 || cfg.osFamily == .windowsME) {
+                    let aeroEligible: Set<VMOSFamily> = [
+                        .windows95, .windows98, .windowsME, .windowsNT4, .windows2000,
+                        .windowsXP, .windowsVista, .windows7, .windows8, .windows10, .windows11,
+                    ]
+                    if aero != nil && cfg.architecture != .aarch64 && aeroEligible.contains(cfg.osFamily) {
                         cfg.backend = .aero3d
                         cfg.display = .vmvga
-                        cfg.vramMB = cfg.osFamily == .windowsXP ? 128 : 64
-                        cfg.dynamicResolution = (cfg.osFamily == .windowsXP)
+                        cfg.vgpuGeneration = max(9, cfg.vgpuGeneration)
+                        cfg.vramMB = cfg.osFamily.isWin9xOrDOS ? 64 : (cfg.osFamily == .windowsXP ? 128 : 256)
+                        cfg.dynamicResolution = !cfg.osFamily.isWin9xOrDOS && cfg.osFamily != .windows2000 && cfg.osFamily != .windowsNT4
                     }
                     found.append(cfg)
                 }

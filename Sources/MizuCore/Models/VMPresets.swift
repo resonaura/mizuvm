@@ -6,246 +6,391 @@ public struct VMPreset: Identifiable, Sendable {
     public let subtitle: String
     public let osFamily: VMOSFamily
     public let defaultDiskGB: Int
-    public let makeConfig: @Sendable (_ name: String, _ diskPath: String, _ isoPath: String?) -> VMConfig
+    public let supportedArchitectures: [VMArchitecture]
+    public let supportsAero3D: Bool
+    private let builder: @Sendable (
+        _ name: String,
+        _ diskPath: String,
+        _ isoPath: String?,
+        _ arch: VMArchitecture,
+        _ useHypervisor: Bool,
+        _ useAero3D: Bool
+    ) -> VMConfig
+
+    public var defaultArchitecture: VMArchitecture {
+        // Prefer an architecture that supports native virtualization on this Mac when available
+        if let native = supportedArchitectures.first(where: { $0.canVirtualizeOnCurrentHost }) {
+            return native
+        }
+        return supportedArchitectures.first ?? .x86_64
+    }
+
+    public func supportsVirtualization(on host: VMArchitecture = .hostArchitecture) -> Bool {
+        supportedArchitectures.contains { arch in
+            switch host {
+            case .aarch64: return arch == .aarch64
+            case .x86_64, .i386: return arch == .x86_64 || arch == .i386
+            }
+        }
+    }
+
+    /// Standard 3-argument helper preserving compatibility with tests and quick creation.
+    public func makeConfig(_ name: String, _ diskPath: String, _ isoPath: String?) -> VMConfig {
+        let arch = supportedArchitectures.first ?? .x86_64
+        let hvf = arch.canVirtualizeOnCurrentHost && (osFamily == .linux || osFamily == .windows10 || osFamily == .windows11)
+        let defaultAero = (id == "vista-aero" || id == "win7-aero")
+        return builder(name, diskPath, isoPath, arch, hvf, defaultAero && arch != .aarch64)
+    }
+
+    /// Full UTM-style builder allowing explicit architecture (`ARM64` / `x86_64` / `i386`),
+    /// execution mode (`Virtualize HVF` vs `Emulate TCG`), and 3D GPU backend selection.
+    public func makeConfig(
+        name: String,
+        diskPath: String,
+        isoPath: String?,
+        architecture: VMArchitecture,
+        useHypervisor: Bool,
+        useAero3D: Bool
+    ) -> VMConfig {
+        let validArch = supportedArchitectures.contains(architecture) ? architecture : defaultArchitecture
+        let validHvf = useHypervisor && validArch.canVirtualizeOnCurrentHost
+        let validAero = useAero3D && supportsAero3D && validArch != .aarch64 && !validHvf
+        return builder(name, diskPath, isoPath, validArch, validHvf, validAero)
+    }
+
+    // MARK: - Complete Windows 3.11 → Windows 11 + Linux Preset Catalog
 
     public static let all: [VMPreset] = [
         VMPreset(
-            id: "vista-aero",
-            title: "Windows Vista",
-            subtitle: "Aero Glass + DirectX 9 (VMVGA 3D Metal), AHCI",
-            osFamily: .windowsVista,
-            defaultDiskGB: 24,
-            makeConfig: { name, diskPath, isoPath in
+            id: "win11",
+            title: "Windows 11",
+            subtitle: "ARM64 (Native HVF on Apple Silicon) or x86_64 (HVF on Intel / Aero 3D)",
+            osFamily: .windows11,
+            defaultDiskGB: 64,
+            supportedArchitectures: [.aarch64, .x86_64],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
+                if arch == .aarch64 {
+                    return VMConfig(
+                        name: name, osFamily: .windows11, backend: .standard,
+                        architecture: .aarch64, machine: .virt, cpuModel: hvf ? "host" : "max",
+                        cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                        memoryMB: 4096, jitCacheMB: hvf ? 0 : 512,
+                        display: .ramfb, vramMB: 256, dynamicResolution: false,
+                        diskPath: disk, diskBus: .virtio, cdromISOPath: iso,
+                        audio: .intelHDA, network: .virtioNet, usbTablet: true,
+                        clipboardSharing: true, rtcLocalTime: true
+                    )
+                }
+                return VMConfig(
+                    name: name, osFamily: .windows11, backend: aero ? .aero3d : .standard,
+                    architecture: .x86_64, machine: aero ? .pc : .q35,
+                    cpuModel: hvf ? "host" : "Skylake-Client",
+                    cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                    memoryMB: 4096, jitCacheMB: hvf ? 0 : 512,
+                    display: aero ? .vmvga : .virtioVGA, vramMB: 256, vgpuGeneration: 9,
+                    dynamicResolution: aero,
+                    diskPath: disk, diskBus: .ahci, cdromISOPath: iso,
+                    audio: .intelHDA, network: .e1000, usbTablet: true,
+                    clipboardSharing: true, rtcLocalTime: true
+                )
+            }
+        ),
+        VMPreset(
+            id: "win10",
+            title: "Windows 10",
+            subtitle: "ARM64 (Native HVF on Apple Silicon) or x86_64 (HVF on Intel / Aero 3D)",
+            osFamily: .windows10,
+            defaultDiskGB: 48,
+            supportedArchitectures: [.aarch64, .x86_64],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
+                if arch == .aarch64 {
+                    return VMConfig(
+                        name: name, osFamily: .windows10, backend: .standard,
+                        architecture: .aarch64, machine: .virt, cpuModel: hvf ? "host" : "max",
+                        cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                        memoryMB: 4096, jitCacheMB: hvf ? 0 : 512,
+                        display: .ramfb, vramMB: 256, dynamicResolution: false,
+                        diskPath: disk, diskBus: .virtio, cdromISOPath: iso,
+                        audio: .intelHDA, network: .virtioNet, usbTablet: true,
+                        clipboardSharing: true, rtcLocalTime: true
+                    )
+                }
+                return VMConfig(
+                    name: name, osFamily: .windows10, backend: aero ? .aero3d : .standard,
+                    architecture: .x86_64, machine: aero ? .pc : .q35,
+                    cpuModel: hvf ? "host" : "Skylake-Client",
+                    cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                    memoryMB: 4096, jitCacheMB: hvf ? 0 : 512,
+                    display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
+                    dynamicResolution: aero,
+                    diskPath: disk, diskBus: .ahci, cdromISOPath: iso,
+                    audio: .intelHDA, network: .e1000, usbTablet: true,
+                    clipboardSharing: true, rtcLocalTime: true
+                )
+            }
+        ),
+        VMPreset(
+            id: "win81",
+            title: "Windows 8 / 8.1",
+            subtitle: "64-bit or 32-bit, Aero 3D Metal (VMVGA), AHCI, Intel HDA + e1000",
+            osFamily: .windows8,
+            defaultDiskGB: 32,
+            supportedArchitectures: [.x86_64, .i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
                 VMConfig(
-                    name: name,
-                    notes: "",
-                    osFamily: .windowsVista,
-                    backend: .aero3d,
-                    architecture: .x86_64,
-                    machine: .pc,
-                    cpuModel: "Skylake-Client",
-                    cpuCores: 3,
-                    forceMulticore: true,
-                    useHypervisor: false,
-                    memoryMB: 2048,
-                    jitCacheMB: 512,
-                    display: .vmvga,
-                    vramMB: 256,
-                    vgpuGeneration: 9,
-                    dynamicResolution: true,
-                    diskPath: diskPath,
-                    diskBus: .ahci,
-                    cdromISOPath: isoPath,
-                    audio: .usbAudio,
-                    network: .e1000,
-                    usbTablet: true,
-                    clipboardSharing: true,
-                    rtcLocalTime: true
+                    name: name, osFamily: .windows8, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
+                    cpuModel: hvf ? "host" : "Skylake-Client",
+                    cpuCores: 3, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 2048, jitCacheMB: hvf ? 0 : 512,
+                    display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
+                    dynamicResolution: aero,
+                    diskPath: disk, diskBus: .ahci, cdromISOPath: iso,
+                    audio: .intelHDA, network: .e1000, usbTablet: true,
+                    clipboardSharing: true, rtcLocalTime: true
                 )
             }
         ),
         VMPreset(
             id: "win7-aero",
-            title: "Windows 7 (Aero + DirectX 9)",
-            subtitle: "Patched QEMU VMVGA 3D + DXVK + MoltenVK Metal GPU",
+            title: "Windows 7",
+            subtitle: "Aero Glass + DirectX 9 (VMVGA 3D Metal), AHCI, Intel HDA + e1000",
             osFamily: .windows7,
             defaultDiskGB: 32,
-            makeConfig: { name, diskPath, isoPath in
+            supportedArchitectures: [.x86_64, .i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
                 VMConfig(
-                    name: name,
-                    notes: "Windows 7 Aero Glass + DirectX 9.0c via Metal GPU",
-                    osFamily: .windows7,
-                    backend: .aero3d,
-                    architecture: .x86_64,
-                    machine: .pc,
-                    cpuModel: "Skylake-Client",
-                    cpuCores: 3,
-                    forceMulticore: true,
-                    useHypervisor: false,
-                    memoryMB: 2048,
-                    jitCacheMB: 512,
-                    display: .vmvga,
-                    vramMB: 256,
-                    vgpuGeneration: 9,
-                    dynamicResolution: true,
-                    diskPath: diskPath,
-                    diskBus: .ahci,
-                    cdromISOPath: isoPath,
-                    audio: .intelHDA,
-                    network: .e1000,
-                    usbTablet: true,
-                    clipboardSharing: true,
-                    rtcLocalTime: true
+                    name: name, osFamily: .windows7, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
+                    cpuModel: hvf ? "host" : "Skylake-Client",
+                    cpuCores: 3, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 2048, jitCacheMB: hvf ? 0 : 512,
+                    display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
+                    dynamicResolution: aero,
+                    diskPath: disk, diskBus: .ahci, cdromISOPath: iso,
+                    audio: .intelHDA, network: .e1000, usbTablet: true,
+                    clipboardSharing: true, rtcLocalTime: true
+                )
+            }
+        ),
+        VMPreset(
+            id: "vista-aero",
+            title: "Windows Vista",
+            subtitle: "Aero Glass + DirectX 9 (VMVGA 3D Metal), AHCI, USB Audio + e1000",
+            osFamily: .windowsVista,
+            defaultDiskGB: 24,
+            supportedArchitectures: [.x86_64, .i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
+                VMConfig(
+                    name: name, osFamily: .windowsVista, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
+                    cpuModel: hvf ? "host" : "Skylake-Client",
+                    cpuCores: 3, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 2048, jitCacheMB: hvf ? 0 : 512,
+                    display: aero ? .vmvga : .stdVGA, vramMB: 256, vgpuGeneration: 9,
+                    dynamicResolution: aero,
+                    diskPath: disk, diskBus: .ahci, cdromISOPath: iso,
+                    audio: .usbAudio, network: .e1000, usbTablet: true,
+                    clipboardSharing: true, rtcLocalTime: true
                 )
             }
         ),
         VMPreset(
             id: "winxp",
             title: "Windows XP SP3",
-            subtitle: "2-core MTTCG, 1 GB RAM, 256 MB JIT, AC97 + RTL8139",
+            subtitle: "SVGA 3D Metal (VMVGA + OpenGL), 2-core MTTCG, AC97 + RTL8139",
             osFamily: .windowsXP,
             defaultDiskGB: 12,
-            makeConfig: { name, diskPath, isoPath in
+            supportedArchitectures: [.x86_64, .i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
                 VMConfig(
-                    name: name,
-                    notes: "Windows XP SP3 tuned for Apple Silicon TCG",
-                    osFamily: .windowsXP,
-                    backend: .standard,
-                    architecture: .x86_64,
-                    machine: .pc,
-                    cpuModel: "qemu64",
-                    cpuCores: 2,
-                    forceMulticore: true,
-                    useHypervisor: false,
-                    memoryMB: 1024,
-                    jitCacheMB: 256,
-                    display: .stdVGA,
-                    vramMB: 64,
+                    name: name, osFamily: .windowsXP, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
+                    cpuModel: hvf ? "host" : "qemu64",
+                    cpuCores: 2, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 1024, jitCacheMB: hvf ? 0 : 256,
+                    display: aero ? .vmvga : .stdVGA, vramMB: 128, vgpuGeneration: 9,
+                    dynamicResolution: aero,
+                    diskPath: disk, diskBus: .ide, cdromISOPath: iso,
+                    audio: .ac97, network: .rtl8139, usbTablet: true,
+                    clipboardSharing: true, rtcLocalTime: true
+                )
+            }
+        ),
+        VMPreset(
+            id: "win2000",
+            title: "Windows 2000 SP4",
+            subtitle: "SVGA 3D Metal (VMVGA), Pentium III, 512 MB RAM, AC97 + RTL8139",
+            osFamily: .windows2000,
+            defaultDiskGB: 8,
+            supportedArchitectures: [.i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
+                VMConfig(
+                    name: name, osFamily: .windows2000, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
+                    cpuModel: "pentium3",
+                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 512, jitCacheMB: hvf ? 0 : 256,
+                    display: aero ? .vmvga : .vmwareSVGA, vramMB: 64, vgpuGeneration: 9,
                     dynamicResolution: false,
-                    diskPath: diskPath,
-                    diskBus: .ide,
-                    cdromISOPath: isoPath,
-                    audio: .ac97,
-                    network: .rtl8139,
-                    usbTablet: true,
-                    clipboardSharing: true,
-                    rtcLocalTime: true
+                    diskPath: disk, diskBus: .ide, cdromISOPath: iso,
+                    audio: .ac97, network: .rtl8139, usbTablet: true,
+                    clipboardSharing: false, rtcLocalTime: true
+                )
+            }
+        ),
+        VMPreset(
+            id: "winnt4",
+            title: "Windows NT 4.0",
+            subtitle: "Pentium II, 256 MB RAM, SVGA / Standard VGA, SB16 + PCnet",
+            osFamily: .windowsNT4,
+            defaultDiskGB: 4,
+            supportedArchitectures: [.i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
+                VMConfig(
+                    name: name, osFamily: .windowsNT4, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
+                    cpuModel: "pentium2",
+                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 256, jitCacheMB: hvf ? 0 : 256,
+                    display: aero ? .vmvga : .stdVGA, vramMB: 32, vgpuGeneration: 9,
+                    dynamicResolution: false,
+                    diskPath: disk, diskBus: .ide, cdromISOPath: iso,
+                    audio: .sb16, network: .pcnet, usbTablet: false,
+                    clipboardSharing: false, rtcLocalTime: true
                 )
             }
         ),
         VMPreset(
             id: "winme",
             title: "Windows ME",
-            subtitle: "i386 Pentium, 512 MB RAM, VGA (vmdisp9x), SB16 + PCnet",
+            subtitle: "SVGA 3D Metal (vmdisp9x + DirectX 9), 512 MB RAM, AC97 + RTL8139",
             osFamily: .windowsME,
             defaultDiskGB: 4,
-            makeConfig: { name, diskPath, isoPath in
+            supportedArchitectures: [.i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
                 VMConfig(
-                    name: name,
-                    notes: "Windows ME (single-core, 512 MB VCACHE-safe, Bochs VBE for vmdisp9x)",
-                    osFamily: .windowsME,
-                    backend: .standard,
-                    architecture: .i386,
-                    machine: .pc,
+                    name: name, osFamily: .windowsME, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
                     cpuModel: "pentium",
-                    cpuCores: 1,
-                    forceMulticore: false,
-                    useHypervisor: false,
-                    memoryMB: 512,
-                    jitCacheMB: 256,
-                    display: .stdVGA,
-                    vramMB: 32,
+                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 512, jitCacheMB: hvf ? 0 : 256,
+                    display: aero ? .vmvga : .stdVGA, vramMB: 64, vgpuGeneration: 9,
                     dynamicResolution: false,
-                    diskPath: diskPath,
-                    diskBus: .ide,
-                    cdromISOPath: isoPath,
-                    audio: .sb16,
-                    network: .pcnet,
-                    usbTablet: false,
-                    clipboardSharing: false,
-                    rtcLocalTime: true
+                    diskPath: disk, diskBus: .ide, cdromISOPath: iso,
+                    audio: .ac97, network: .rtl8139, usbTablet: false,
+                    clipboardSharing: false, rtcLocalTime: true
                 )
             }
         ),
         VMPreset(
             id: "win98",
             title: "Windows 98 SE",
-            subtitle: "i386 Pentium, 256 MB RAM, Cirrus / VGA, SB16 + PCnet",
+            subtitle: "SVGA 3D Metal (vmdisp9x + DirectX 9), 256 MB RAM, AC97 + RTL8139",
             osFamily: .windows98,
             defaultDiskGB: 2,
-            makeConfig: { name, diskPath, isoPath in
+            supportedArchitectures: [.i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
                 VMConfig(
-                    name: name,
-                    notes: "Windows 98 SE vintage i586",
-                    osFamily: .windows98,
-                    backend: .standard,
-                    architecture: .i386,
-                    machine: .pc,
+                    name: name, osFamily: .windows98, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
                     cpuModel: "pentium",
-                    cpuCores: 1,
-                    forceMulticore: false,
-                    useHypervisor: false,
-                    memoryMB: 256,
-                    jitCacheMB: 256,
-                    display: .cirrus,
-                    vramMB: 16,
+                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 256, jitCacheMB: hvf ? 0 : 256,
+                    display: aero ? .vmvga : .cirrus, vramMB: 64, vgpuGeneration: 9,
                     dynamicResolution: false,
-                    diskPath: diskPath,
-                    diskBus: .ide,
-                    cdromISOPath: isoPath,
-                    audio: .sb16,
-                    network: .pcnet,
-                    usbTablet: false,
-                    clipboardSharing: false,
-                    rtcLocalTime: true
+                    diskPath: disk, diskBus: .ide, cdromISOPath: iso,
+                    audio: .ac97, network: .rtl8139, usbTablet: false,
+                    clipboardSharing: false, rtcLocalTime: true
                 )
             }
         ),
         VMPreset(
             id: "win95",
-            title: "Windows 95 RTM (i586)",
-            subtitle: "Authentic Intel Pentium, 256 MB RAM, Cirrus 5446, SB16",
+            title: "Windows 95 (RTM / OSR2)",
+            subtitle: "SVGA 3D Metal (vmdisp9x + DirectX 8), Pentium i586, SB16 + PCnet",
             osFamily: .windows95,
             defaultDiskGB: 2,
-            makeConfig: { name, diskPath, isoPath in
+            supportedArchitectures: [.i386],
+            supportsAero3D: true,
+            builder: { name, disk, iso, arch, hvf, aero in
                 VMConfig(
-                    name: name,
-                    notes: "Stock Windows 95 RTM on Pentium i586 + 256 MB TCG JIT",
-                    osFamily: .windows95,
-                    backend: .standard,
-                    architecture: .i386,
-                    machine: .pc,
+                    name: name, osFamily: .windows95, backend: aero ? .aero3d : .standard,
+                    architecture: arch, machine: .pc,
                     cpuModel: "pentium",
-                    cpuCores: 1,
-                    forceMulticore: false,
-                    useHypervisor: false,
-                    memoryMB: 256,
-                    jitCacheMB: 256,
-                    display: .cirrus,
-                    vramMB: 16,
+                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 256, jitCacheMB: hvf ? 0 : 256,
+                    display: aero ? .vmvga : .cirrus, vramMB: 64, vgpuGeneration: 9,
                     dynamicResolution: false,
-                    diskPath: diskPath,
-                    diskBus: .ide,
-                    cdromISOPath: isoPath,
-                    audio: .sb16,
-                    network: .pcnet,
-                    usbTablet: false,
-                    clipboardSharing: false,
-                    rtcLocalTime: true
+                    diskPath: disk, diskBus: .ide, cdromISOPath: iso,
+                    audio: .sb16, network: .pcnet, usbTablet: false,
+                    clipboardSharing: false, rtcLocalTime: true
                 )
             }
         ),
         VMPreset(
-            id: "linux-arm64",
-            title: "Linux (ARM64 HVF)",
-            subtitle: "Native Apple Silicon virtualization (HVF), VirtIO",
+            id: "win311",
+            title: "Windows 3.11 (for Workgroups)",
+            subtitle: "Classic i486 / Pentium, 32 MB RAM, Cirrus / VGA, SB16 + PCnet",
+            osFamily: .windows311,
+            defaultDiskGB: 1,
+            supportedArchitectures: [.i386],
+            supportsAero3D: false,
+            builder: { name, disk, iso, arch, hvf, _ in
+                VMConfig(
+                    name: name, osFamily: .windows311, backend: .standard,
+                    architecture: arch, machine: .pc,
+                    cpuModel: "486",
+                    cpuCores: 1, forceMulticore: false, useHypervisor: hvf, useUEFI: false,
+                    memoryMB: 32, jitCacheMB: hvf ? 0 : 128,
+                    display: .cirrus, vramMB: 16, vgpuGeneration: 9,
+                    dynamicResolution: false,
+                    diskPath: disk, diskBus: .ide, cdromISOPath: iso,
+                    audio: .sb16, network: .pcnet, usbTablet: false,
+                    clipboardSharing: false, rtcLocalTime: true
+                )
+            }
+        ),
+        VMPreset(
+            id: "linux",
+            title: "Linux",
+            subtitle: "ARM64 (Native HVF on Apple Silicon) or x86_64 (HVF on Intel), VirtIO",
             osFamily: .linux,
             defaultDiskGB: 20,
-            makeConfig: { name, diskPath, isoPath in
-                VMConfig(
-                    name: name,
-                    notes: "Native ARM64 Linux via Apple Hypervisor.framework",
-                    osFamily: .linux,
-                    backend: .standard,
-                    architecture: .aarch64,
-                    machine: .virt,
-                    cpuModel: "host",
-                    cpuCores: 4,
-                    forceMulticore: false,
-                    useHypervisor: true,
-                    memoryMB: 2048,
-                    jitCacheMB: 0,
-                    display: .virtioVGA,
-                    vramMB: 128,
-                    dynamicResolution: false,
-                    diskPath: diskPath,
-                    diskBus: .virtio,
-                    cdromISOPath: isoPath,
-                    audio: .intelHDA,
-                    network: .virtioNet,
-                    usbTablet: true,
-                    clipboardSharing: false,
-                    rtcLocalTime: false
+            supportedArchitectures: [.aarch64, .x86_64],
+            supportsAero3D: false,
+            builder: { name, disk, iso, arch, hvf, _ in
+                if arch == .aarch64 {
+                    return VMConfig(
+                        name: name, osFamily: .linux, backend: .standard,
+                        architecture: .aarch64, machine: .virt, cpuModel: hvf ? "host" : "max",
+                        cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                        memoryMB: 2048, jitCacheMB: hvf ? 0 : 256,
+                        display: .virtioVGA, vramMB: 128, dynamicResolution: false,
+                        diskPath: disk, diskBus: .virtio, cdromISOPath: iso,
+                        audio: .intelHDA, network: .virtioNet, usbTablet: true,
+                        clipboardSharing: false, rtcLocalTime: false
+                    )
+                }
+                return VMConfig(
+                    name: name, osFamily: .linux, backend: .standard,
+                    architecture: .x86_64, machine: .q35, cpuModel: hvf ? "host" : "Skylake-Client",
+                    cpuCores: 4, forceMulticore: !hvf, useHypervisor: hvf, useUEFI: true,
+                    memoryMB: 2048, jitCacheMB: hvf ? 0 : 256,
+                    display: .virtioVGA, vramMB: 128, dynamicResolution: false,
+                    diskPath: disk, diskBus: .virtio, cdromISOPath: iso,
+                    audio: .intelHDA, network: .virtioNet, usbTablet: true,
+                    clipboardSharing: false, rtcLocalTime: false
                 )
             }
         ),

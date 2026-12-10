@@ -43,7 +43,7 @@ struct ProgressiveBlurHero: View {
                     .id(transitionKey)
                     .transition(.opacity)
                 } else {
-                    Color(nsColor: .quaternarySystemFill)
+                    MizuColors.quaternaryFill
                         .frame(width: w, height: h)
                         .transition(.opacity)
                 }

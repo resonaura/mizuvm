@@ -375,6 +375,10 @@ public final class RfbClient: @unchecked Sendable {
 
         var nosig: Int32 = 1
         setsockopt(sockFd, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
+        var rcvBuf: Int32 = 4 * 1024 * 1024
+        var sndBuf: Int32 = 1 * 1024 * 1024
+        setsockopt(sockFd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(sockFd, SOL_SOCKET, SO_SNDBUF, &sndBuf, socklen_t(MemoryLayout<Int32>.size))
 
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)

@@ -4,35 +4,87 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-echo "==> Building MizuVM (release)..."
-swift build -c release
-
-BIN="$ROOT/.build/release/MizuVM"
-if [ ! -x "$BIN" ]; then
-  echo "ERROR: Release binary not found at $BIN" >&2
-  exit 1
-fi
-
+ARCH="$(uname -m)"
+MIN_MACOS="12.0"
 APP="$ROOT/build/MizuVM.app"
-rm -rf "$ROOT/build/mizuVM.app" "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+COMPAT_UI="false"
 
-cp "$BIN" "$APP/Contents/MacOS/MizuVM"
-chmod +x "$APP/Contents/MacOS/MizuVM"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --arch)
+      ARCH="$2"; shift 2 ;;
+    --min-macos)
+      MIN_MACOS="$2"; shift 2 ;;
+    --out)
+      APP="$2"; shift 2 ;;
+    --compat-ui)
+      COMPAT_UI="true"; shift ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 1 ;;
+  esac
+done
+
+case "$APP" in
+  /*) ;;
+  *) APP="$ROOT/$APP" ;;
+esac
 
 SDK_VERSION="$(xcrun --show-sdk-version 2>/dev/null || echo "15.0")"
 SDK_BUILD="$(xcrun --show-sdk-build-version 2>/dev/null || echo "")"
-if command -v vtool >/dev/null 2>&1; then
-  echo "==> Stamping Mach-O LC_BUILD_VERSION SDK=${SDK_VERSION} (enables native macOS window chrome & traffic lights)..."
-  vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace \
-    -output "$APP/Contents/MacOS/MizuVM" "$APP/Contents/MacOS/MizuVM"
+
+LAST_SLICE_BIN=""
+LAST_BIN_DIR=""
+
+build_slice() {
+  local target_arch="$1"
+  echo "==> Building MizuVM (release, arch=${target_arch}, min-macos=${MIN_MACOS})..."
+  swift build -c release --arch "$target_arch" --product MizuVM
+  local bin_dir
+  bin_dir="$(swift build -c release --arch "$target_arch" --show-bin-path)"
+  local bin_path="$bin_dir/MizuVM"
+  if [ ! -x "$bin_path" ]; then
+    echo "ERROR: Release binary not found at $bin_path" >&2
+    exit 1
+  fi
+  local staged="$ROOT/build/.slice-${target_arch}-MizuVM"
+  mkdir -p "$ROOT/build"
+  cp -f "$bin_path" "$staged"
+  chmod +x "$staged"
+  if command -v vtool >/dev/null 2>&1; then
+    vtool -set-build-version macos "$MIN_MACOS" "$SDK_VERSION" -replace \
+      -output "$staged" "$staged"
+  fi
+  LAST_SLICE_BIN="$staged"
+  LAST_BIN_DIR="$bin_dir"
+}
+
+mkdir -p "$ROOT/build"
+rm -rf "$ROOT/build/mizuVM.app" "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+BUNDLE_RES_DIR=""
+if [ "$ARCH" = "universal" ]; then
+  build_slice arm64
+  ARM_BIN="$LAST_SLICE_BIN"
+  BUNDLE_RES_DIR="$LAST_BIN_DIR"
+  build_slice x86_64
+  X64_BIN="$LAST_SLICE_BIN"
+  echo "==> Creating Universal macOS binary (arm64 + x86_64) via lipo..."
+  lipo -create "$ARM_BIN" "$X64_BIN" -output "$APP/Contents/MacOS/MizuVM"
+  rm -f "$ARM_BIN" "$X64_BIN"
+else
+  build_slice "$ARCH"
+  BUNDLE_RES_DIR="$LAST_BIN_DIR"
+  mv -f "$LAST_SLICE_BIN" "$APP/Contents/MacOS/MizuVM"
 fi
+chmod +x "$APP/Contents/MacOS/MizuVM"
 
 echo "==> Copying bundled OS icons..."
 mkdir -p "$APP/Contents/Resources/OSIcons"
 cp -f "$ROOT/Sources/MizuApp/Resources/OSIcons/"*.png "$APP/Contents/Resources/OSIcons/"
-if [ -d "$ROOT/.build/release/mizuvm_MizuApp.bundle" ]; then
-  cp -R "$ROOT/.build/release/mizuvm_MizuApp.bundle" "$APP/Contents/Resources/"
+if [ -n "$BUNDLE_RES_DIR" ] && [ -d "$BUNDLE_RES_DIR/mizuvm_MizuApp.bundle" ]; then
+  cp -R "$BUNDLE_RES_DIR/mizuvm_MizuApp.bundle" "$APP/Contents/Resources/"
 fi
 
 echo "==> Installing macOS AppIcon.icns..."
@@ -44,6 +96,11 @@ else
   swift "$ROOT/scripts/make-icon.swift" "$ICONSET"
   iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
   rm -rf "$ICONSET"
+fi
+
+UI_COMPAT_TAG="<false/>"
+if [ "$COMPAT_UI" = "true" ]; then
+  UI_COMPAT_TAG="<true/>"
 fi
 
 cat > "$APP/Contents/Info.plist" << EOF
@@ -86,19 +143,20 @@ cat > "$APP/Contents/Info.plist" << EOF
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.developer-tools</string>
     <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
+    <string>${MIN_MACOS}</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>UIDesignRequiresCompatibility</key>
-    <false/>
+    ${UI_COMPAT_TAG}
 </dict>
 </plist>
 EOF
 
-echo "==> Ad-hoc codesigning MizuVM.app..."
+echo "==> Ad-hoc codesigning $(basename "$APP")..."
 codesign --force --deep --sign - "$APP"
 
 echo "==> Built: $APP"
+lipo -info "$APP/Contents/MacOS/MizuVM"
 ls -lh "$APP/Contents/MacOS/MizuVM" "$APP/Contents/Resources/AppIcon.icns"

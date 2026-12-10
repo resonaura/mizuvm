@@ -177,7 +177,7 @@ final class QmpClientTests: XCTestCase {
 
         for _ in 0..<25 {
             if box.snapshot().1 { break }
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(box.snapshot().1)
     }

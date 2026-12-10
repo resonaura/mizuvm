@@ -47,8 +47,15 @@ struct VMDisplayWindow: View {
         .navigationTitle(vm?.name ?? "MizuVM Display")
         .frame(minWidth: 480, minHeight: 360)
         .toolbar {
-            if let vm {
-                toolbarContent(for: vm)
+            ToolbarItem(placement: .principal) {
+                if let session {
+                    VMDisplayToolbarStatus(session: session)
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let vm {
+                    toolbarPrimaryActions(for: vm)
+                }
             }
         }
         .touchBar {
@@ -58,16 +65,9 @@ struct VMDisplayWindow: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private func toolbarContent(for vm: VMConfig) -> some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            if let session {
-                VMDisplayToolbarStatus(session: session)
-            }
-        }
-
-        ToolbarItemGroup(placement: .primaryAction) {
-            Menu {
+    @ViewBuilder
+    private func toolbarPrimaryActions(for vm: VMConfig) -> some View {
+        Menu {
                 if isRunning {
                     Button {
                         model.gracefulShutdownVM(vm.id)
@@ -119,14 +119,13 @@ struct VMDisplayWindow: View {
             .disabled(!isRunning)
             .help("Capture Screenshot")
 
-            Button {
-                model.snapshotsVMId = vm.id
-            } label: {
-                Label("Snapshots", systemImage: "clock.arrow.circlepath")
-            }
-            .disabled(!isRunning)
-            .help("Snapshots")
+        Button {
+            model.snapshotsVMId = vm.id
+        } label: {
+            Label("Snapshots", systemImage: "clock.arrow.circlepath")
         }
+        .disabled(!isRunning)
+        .help("Snapshots")
     }
 
     private func cdMenu(for vm: VMConfig) -> some View {

@@ -242,13 +242,18 @@ public struct UtmImporter: Sendable {
 
     public static func inferOSFamily(name: String, icon: String?, arch: VMArchitecture) -> VMOSFamily {
         let joined = "\(name) \(icon ?? "")".lowercased()
+        if joined.contains("windows 11") || joined.contains("win11") { return .windows11 }
+        if joined.contains("windows 10") || joined.contains("win10") { return .windows10 }
+        if joined.contains("windows 8") || joined.contains("win8") || joined.contains("8.1") { return .windows8 }
         if joined.contains("vista") { return .windowsVista }
         if joined.contains("windows 7") || joined.contains("win7") { return .windows7 }
         if joined.contains("xp") { return .windowsXP }
         if joined.contains("2000") || joined.contains("win2k") { return .windows2000 }
+        if joined.contains("nt 4") || joined.contains("nt4") { return .windowsNT4 }
         if joined.contains("windows me") || joined.contains("winme") { return .windowsME }
         if joined.contains("98") { return .windows98 }
         if joined.contains("95") { return .windows95 }
+        if joined.contains("3.1") || joined.contains("311") { return .windows311 }
         if joined.contains("linux") || joined.contains("ubuntu") || joined.contains("alpine") || joined.contains("debian") {
             return .linux
         }

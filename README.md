@@ -7,8 +7,8 @@
 [![CI](https://github.com/resonaura/mizuvm/actions/workflows/ci.yml/badge.svg)](https://github.com/resonaura/mizuvm/actions/workflows/ci.yml)
 [![Native UI](https://img.shields.io/badge/UI-Swift%206%20%7C%20SwiftUI%20%7C%20Liquid%20Glass-F05138.svg?logo=swift&logoColor=white)](#technical-architecture)
 [![Virtualization](https://img.shields.io/badge/Engine-QEMU%20%7C%20Aero%203D%20Metal-FF6600.svg)](#aero-3d-metal-acceleration)
-[![Guests](https://img.shields.io/badge/Guests-Windows%2095%20%E2%80%93%20Vista%20%7C%20Linux-0078D6.svg)](#supported-guest-profiles)
-[![Platform](https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-lightgrey.svg)](#installation--getting-started)
+[![Guests](https://img.shields.io/badge/Guests-Windows%203.11%20%E2%80%93%2011%20%7C%20Linux-0078D6.svg)](#supported-guest-profiles)
+[![Platform](https://img.shields.io/badge/Platform-macOS%2012%2B%20(Apple%20Silicon%20%7C%20Intel)-lightgrey.svg)](#installation--getting-started)
 
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor%20on%20GitHub-EA4AAA?logo=github-sponsors&logoColor=white)](https://github.com/sponsors/resonaura)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/resonaura)
@@ -55,13 +55,20 @@ Running retro Windows operating systems on Apple Silicon typically splits your w
 
 ## Supported Guest Profiles
 
-| Guest OS | Architecture | Default Graphics | Audio & Network | Storage Bus | Notes |
+| Guest OS | Architectures | Graphics / 3D | Audio & Network | Storage & Firmware | Notes |
 | --- | --- | --- | --- | --- | --- |
-| **Windows Vista / 7** | `x86_64` | `vmvga` Aero 3D (Metal / DXVK) | `usb-audio` • `e1000` | AHCI (`ich9`) | WDDM 1.0 Aero Glass + Direct3D 9 + dynamic resize |
-| **Windows XP SP3** | `x86_64` | `vmvga` SVGA 3D / `stdVGA` | `ac97` • `rtl8139` | IDE (MTTCG) | VMware SVGA 3D XDDM + OpenGL + SPICE clipboard |
-| **Windows 98 / ME** | `i386` / `x86_64` | `vmvga` (`vmdisp9x` 3D) / `stdVGA` | `ac97` • `rtl8139` | IDE | DirectX 9.0c + OpenGL 2.1 via `vmdisp9x` |
-| **Windows 95 RTM** | `i386` (`pentium`) | `cirrus-vga` | `sb16` • `pcnet` | IDE | Tuned TCG JIT cache; avoids `vmvga` boot hang |
-| **Linux (ARM64)** | `aarch64` | `virtio-vga` | `intel-hda` • `virtio-net` | VirtIO | Native Apple Hypervisor (`-accel hvf`) |
+| **Windows 11** | `ARM64` (HVF) • `x86_64` | `ramfb` / `vmvga` Aero 3D | `intel-hda` • `virtio-net` / `e1000` | VirtIO / AHCI • UEFI (EDK2) | Native Apple Silicon HVF on ARM64; native Intel HVF on x86_64 |
+| **Windows 10** | `ARM64` (HVF) • `x86_64` | `ramfb` / `vmvga` Aero 3D | `intel-hda` • `virtio-net` / `e1000` | VirtIO / AHCI • UEFI (EDK2) | Native HVF on matching host; Aero 3D Metal on emulated x86_64 |
+| **Windows 8 / 8.1** | `x86_64` • `i386` | `vmvga` Aero 3D (Metal / DXVK) | `intel-hda` • `e1000` | AHCI (`writeback` AIO) | Dynamic guest resize + SPICE clipboard |
+| **Windows 7** | `x86_64` • `i386` | `vmvga` Aero 3D (Metal / DXVK) | `intel-hda` • `e1000` | AHCI (`writeback` AIO) | WDDM 1.1 Aero Glass + Direct3D 9 |
+| **Windows Vista** | `x86_64` • `i386` | `vmvga` Aero 3D (Metal / DXVK) | `usb-audio` • `e1000` | AHCI (`writeback` AIO) | WDDM 1.0 Aero Glass + Direct3D 9 |
+| **Windows XP SP3** | `x86_64` • `i386` | `vmvga` SVGA 3D (Metal) | `ac97` • `rtl8139` | IDE (`writeback` AIO) | VMware SVGA 3D XDDM + OpenGL |
+| **Windows 2000 SP4** | `i386` | `vmvga` SVGA 3D / `vmware-svga` | `ac97` • `rtl8139` | IDE (`writeback` AIO) | Pentium III + USB Tablet |
+| **Windows NT 4.0** | `i386` | `vmvga` / `stdVGA` | `sb16` • `pcnet` | IDE (`writeback` AIO) | Pentium II + floppy image support |
+| **Windows ME / 98 SE** | `i386` | `vmvga` (`vmdisp9x` 3D Metal) | `ac97` • `rtl8139` | IDE (`writeback` AIO) | DirectX 9.0c + OpenGL 2.1 via `vmdisp9x` |
+| **Windows 95 (RTM/OSR2)** | `i386` (`pentium`) | `vmvga` (`vmdisp9x` 3D Metal) / `cirrus` | `sb16` • `pcnet` | IDE (`writeback` AIO) | Hardware 3D via Aero `vmvga` + `vmdisp9x` |
+| **Windows 3.11** | `i386` (`486`) | `cirrus-vga` | `sb16` • `pcnet` | IDE + Floppy | 32 MB RAM classic Workgroups preset |
+| **Linux** | `ARM64` • `x86_64` | `virtio-gpu-pci` / `virtio-vga` | `intel-hda` • `virtio-net` | VirtIO • UEFI (EDK2) | Native Apple Hypervisor (`-accel hvf`) |
 
 ---
 
@@ -110,13 +117,13 @@ xattr -cr /Applications/MizuVM.app
 
 ### Prerequisites
 
-- **macOS 14.0+** (Apple Silicon recommended; macOS 26+ enables native Liquid Glass chrome)
+- **macOS 12.0 Monterey or newer** — Apple Silicon (`arm64`) and Intel Mac (`x86_64`); macOS 26+ enables native Liquid Glass chrome
 - **Swift 6.0+** (Xcode 16+ or Xcode Command Line Tools)
 - **QEMU** for standard VMs:
   ```bash
   brew install qemu
   ```
-- **Optional Aero 3D Metal Runtime** (Windows Vista / 7 / XP / 98 / ME 3D acceleration):
+- **Optional Aero 3D Metal Runtime** (Windows 95 / 98 / ME / 2000 / XP / Vista / 7 / 8 / 10 / 11 3D acceleration):
   - Place [`aero-on-apple-silicon`](https://github.com/The-Sequence/aero-on-apple-silicon) in `~/Downloads/aero-on-apple-silicon` or `~/Library/Application Support/MizuVM/aero-on-apple-silicon`
   - Install runtime dependencies:
     ```bash
@@ -136,8 +143,14 @@ swift test
 # Run standalone self-test suite (works with Xcode or Command Line Tools)
 swift run MizuSelfTest
 
-# Build and ad-hoc sign native MizuVM.app bundle
+# Build native bundle for current Mac architecture
 ./scripts/bundle-app.sh
+
+# Build Universal binary (Apple Silicon + Intel, macOS 12+)
+./scripts/bundle-app.sh --arch universal --min-macos 12.0 --out build/MizuVM-universal.app
+
+# Build Legacy Intel binary (macOS 12 Monterey / 13 Ventura)
+./scripts/bundle-app.sh --arch x86_64 --min-macos 12.0 --compat-ui --out build/MizuVM-legacy-intel.app
 
 # Launch MizuVM
 open build/MizuVM.app

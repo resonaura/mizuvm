@@ -61,9 +61,14 @@ struct VMSettingsSheet: View {
             Divider()
 
             HStack(spacing: 0) {
-                List(SettingsSection.allCases, selection: $selectedSection.value) { section in
-                    Label(section.rawValue, systemImage: section.symbol)
-                        .tag(section)
+                List(selection: Binding<SettingsSection?>(
+                    get: { selectedSection.value },
+                    set: { if let v = $0 { selectedSection.value = v } }
+                )) {
+                    ForEach(SettingsSection.allCases) { section in
+                        Label(section.rawValue, systemImage: section.symbol)
+                            .tag(section)
+                    }
                 }
                 .listStyle(.sidebar)
                 .frame(width: 176)
@@ -169,7 +174,7 @@ struct VMSettingsSheet: View {
                         Text(fam.label).tag(fam)
                     }
                 }
-                .onChange(of: draftBox.value.osFamily) { _, newFam in
+                .mizuOnChange(of: draftBox.value.osFamily) { newFam in
                     draftBox.value.iconName = newFam.defaultIconName
                 }
                 Picker("Execution Backend", selection: $draftBox.value.backend) {
@@ -177,7 +182,7 @@ struct VMSettingsSheet: View {
                         Text(b.label).tag(b)
                     }
                 }
-                .onChange(of: draftBox.value.backend) { _, newBackend in
+                .mizuOnChange(of: draftBox.value.backend) { newBackend in
                     if newBackend == .aero3d {
                         if draftBox.value.architecture == .aarch64 {
                             draftBox.value.architecture = .x86_64
@@ -188,15 +193,14 @@ struct VMSettingsSheet: View {
                         draftBox.value.display = .stdVGA
                     }
                 }
-                TextField("Notes", text: $draftBox.value.notes, axis: .vertical)
-                    .lineLimit(2...4)
+                TextField("Notes", text: $draftBox.value.notes)
                 Toggle("Local RTC time (Recommended for Windows)", isOn: $draftBox.value.rtcLocalTime)
                 if draft.utmSuspendedWarning {
                     Toggle("UTM Suspended State Warning (clear once shut down in UTM)", isOn: $draftBox.value.utmSuspendedWarning)
                 }
             }
         }
-        .formStyle(.grouped)
+        .mizuGroupedForm()
     }
 
     private var systemTab: some View {
@@ -215,9 +219,10 @@ struct VMSettingsSheet: View {
                 }
                 TextField("CPU Model", text: $draftBox.value.cpuModel)
                 Stepper("CPU Cores: \(draft.cpuCores)", value: $draftBox.value.cpuCores, in: 1...max(1, RuntimeLocator.hostCoreCount()))
-                Toggle("Force Multicore TCG (MTTCG — NT/XP/Vista/7)", isOn: $draftBox.value.forceMulticore)
-                if draft.architecture == .aarch64 {
-                    Toggle("Apple Hypervisor (HVF)", isOn: $draftBox.value.useHypervisor)
+                Toggle("Force Multicore TCG (MTTCG — NT/XP/Vista/7+)", isOn: $draftBox.value.forceMulticore)
+                Toggle("UEFI Firmware (EDK2 — Windows 10/11 & ARM64)", isOn: $draftBox.value.useUEFI)
+                if draft.architecture.canVirtualizeOnCurrentHost {
+                    Toggle("Apple Hypervisor (HVF — Native Speed)", isOn: $draftBox.value.useHypervisor)
                 }
             }
 
@@ -229,8 +234,8 @@ struct VMSettingsSheet: View {
                             get: { Double(draftBox.value.memoryMB) },
                             set: { draftBox.value.memoryMB = Int($0) }
                         ),
-                        in: 128...Double(min(6144, max(1024, hostMem - 2048))),
-                        step: 128
+                        in: 32...Double(min(8192, max(1024, hostMem - 2048))),
+                        step: 32
                     )
                     Text(MizuTheme.formatMB(draft.memoryMB))
                         .monospacedDigit()
@@ -252,7 +257,7 @@ struct VMSettingsSheet: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .mizuGroupedForm()
     }
 
     private var displayTab: some View {
@@ -269,7 +274,7 @@ struct VMSettingsSheet: View {
                         Text(gpu.label).tag(gpu)
                     }
                 }
-                .onChange(of: draftBox.value.display) { _, newGpu in
+                .mizuOnChange(of: draftBox.value.display) { newGpu in
                     if newGpu == .vmvga {
                         draftBox.value.backend = .aero3d
                     }
@@ -301,7 +306,7 @@ struct VMSettingsSheet: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .mizuGroupedForm()
     }
 
     private var drivesTab: some View {
@@ -369,7 +374,7 @@ struct VMSettingsSheet: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .mizuGroupedForm()
     }
 
     private var devicesTab: some View {
@@ -398,7 +403,7 @@ struct VMSettingsSheet: View {
                 Toggle("SPICE Clipboard Sharing (virtio-serial + vdagent)", isOn: $draftBox.value.clipboardSharing)
             }
         }
-        .formStyle(.grouped)
+        .mizuGroupedForm()
     }
 
     private var advancedTab: some View {
@@ -417,7 +422,7 @@ struct VMSettingsSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
             }
-            .background(Color(nsColor: .quaternarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+            .background(MizuColors.quaternaryFill, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.75))
         }
         .padding(18)

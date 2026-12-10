@@ -180,7 +180,7 @@ public actor ProcessRunner {
                 if Darwin.kill(pid, 0) != 0 && errno == ESRCH {
                     break
                 }
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(nanoseconds: 500_000_000)
             }
             if !Task.isCancelled {
                 await self?.handleExit(vmId: vmId, pid: pid, status: 0)
@@ -219,7 +219,7 @@ public actor ProcessRunner {
             _ = Darwin.kill(pid, SIGTERM)
         }
         Task.detached {
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             if Darwin.kill(pid, 0) == 0 {
                 _ = Darwin.kill(pid, SIGKILL)
             }

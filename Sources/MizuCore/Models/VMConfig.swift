@@ -11,7 +11,34 @@ public enum VMArchitecture: String, Codable, CaseIterable, Sendable, Identifiabl
         switch self {
         case .x86_64: return "x86_64 (64-bit / 32-bit PC)"
         case .i386: return "i386 (32-bit Vintage PC)"
-        case .aarch64: return "ARM64 (Apple Silicon HVF)"
+        case .aarch64: return "ARM64 (Apple Silicon / ARM)"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .x86_64: return "x86_64"
+        case .i386: return "x86 (32-bit)"
+        case .aarch64: return "ARM64"
+        }
+    }
+
+    public static var hostArchitecture: VMArchitecture {
+        #if arch(arm64)
+        return .aarch64
+        #else
+        return .x86_64
+        #endif
+    }
+
+    /// True when this guest architecture can run at near-native speed via Apple Hypervisor (HVF)
+    /// on the current Mac (`aarch64` on Apple Silicon; `x86_64` / `i386` on Intel Macs).
+    public var canVirtualizeOnCurrentHost: Bool {
+        switch Self.hostArchitecture {
+        case .aarch64:
+            return self == .aarch64
+        case .x86_64, .i386:
+            return self == .x86_64 || self == .i386
         }
     }
 
@@ -145,13 +172,18 @@ public enum VMNetworkHardware: String, Codable, CaseIterable, Sendable, Identifi
 }
 
 public enum VMOSFamily: String, Codable, CaseIterable, Sendable, Identifiable {
-    case windowsVista = "windows-vista"
+    case windows11 = "windows-11"
+    case windows10 = "windows-10"
+    case windows8 = "windows-8"
     case windows7 = "windows-7"
+    case windowsVista = "windows-vista"
     case windowsXP = "windows-xp"
     case windows2000 = "windows-2000"
+    case windowsNT4 = "windows-nt4"
     case windowsME = "windows-me"
     case windows98 = "windows-98"
     case windows95 = "windows-95"
+    case windows311 = "windows-311"
     case linux = "linux"
     case other = "other"
 
@@ -159,13 +191,18 @@ public enum VMOSFamily: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var label: String {
         switch self {
-        case .windowsVista: return "Windows Vista"
+        case .windows11: return "Windows 11"
+        case .windows10: return "Windows 10"
+        case .windows8: return "Windows 8 / 8.1"
         case .windows7: return "Windows 7"
+        case .windowsVista: return "Windows Vista"
         case .windowsXP: return "Windows XP"
         case .windows2000: return "Windows 2000"
+        case .windowsNT4: return "Windows NT 4.0"
         case .windowsME: return "Windows ME"
         case .windows98: return "Windows 98"
         case .windows95: return "Windows 95"
+        case .windows311: return "Windows 3.11"
         case .linux: return "Linux"
         case .other: return "Other OS"
         }
@@ -173,9 +210,10 @@ public enum VMOSFamily: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var sfSymbol: String {
         switch self {
+        case .windows11, .windows10, .windows8: return "square.grid.2x2.fill"
         case .windowsVista, .windows7: return "sparkles.rectangle.stack.fill"
-        case .windowsXP, .windows2000: return "desktopcomputer"
-        case .windowsME, .windows98, .windows95: return "display"
+        case .windowsXP, .windows2000, .windowsNT4: return "desktopcomputer"
+        case .windowsME, .windows98, .windows95, .windows311: return "display"
         case .linux: return "terminal.fill"
         case .other: return "cpu"
         }
@@ -183,12 +221,22 @@ public enum VMOSFamily: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var defaultIconName: String {
         switch self {
+        case .windows11: return "windows-11"
+        case .windows10, .windows8, .windows2000, .windowsNT4: return "windows"
         case .windowsVista, .windows7: return "Windows7"
         case .windowsXP: return "windows-xp"
-        case .windows2000: return "windows"
-        case .windowsME, .windows98, .windows95: return "windows-9x"
+        case .windowsME, .windows98, .windows95, .windows311: return "windows-9x"
         case .linux: return "linux"
         case .other: return "msdos"
+        }
+    }
+
+    public var isWin9xOrDOS: Bool {
+        switch self {
+        case .windows311, .windows95, .windows98, .windowsME:
+            return true
+        default:
+            return false
         }
     }
 }
@@ -219,6 +267,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
     public var cpuCores: Int
     public var forceMulticore: Bool
     public var useHypervisor: Bool
+    public var useUEFI: Bool
     public var memoryMB: Int
     public var jitCacheMB: Int
 
@@ -268,6 +317,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         cpuCores: Int = 2,
         forceMulticore: Bool = true,
         useHypervisor: Bool = false,
+        useUEFI: Bool = false,
         memoryMB: Int = 1024,
         jitCacheMB: Int = 256,
         display: VMDisplayHardware = .stdVGA,
@@ -305,6 +355,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         self.cpuCores = cpuCores
         self.forceMulticore = forceMulticore
         self.useHypervisor = useHypervisor
+        self.useUEFI = useUEFI
         self.memoryMB = memoryMB
         self.jitCacheMB = jitCacheMB
         self.display = display
@@ -345,6 +396,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         cpuCores = try c.decodeIfPresent(Int.self, forKey: .cpuCores) ?? 1
         forceMulticore = try c.decodeIfPresent(Bool.self, forKey: .forceMulticore) ?? false
         useHypervisor = try c.decodeIfPresent(Bool.self, forKey: .useHypervisor) ?? false
+        useUEFI = try c.decodeIfPresent(Bool.self, forKey: .useUEFI) ?? false
         memoryMB = try c.decodeIfPresent(Int.self, forKey: .memoryMB) ?? 512
         jitCacheMB = try c.decodeIfPresent(Int.self, forKey: .jitCacheMB) ?? 256
         display = try c.decodeIfPresent(VMDisplayHardware.self, forKey: .display) ?? .stdVGA

@@ -10,29 +10,53 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: $model.selectedVMId) {
-            ForEach(model.vms) { vm in
-                vmRow(vm)
-                    .tag(vm.id)
-                    .contentShape(Rectangle())
-                    .draggable(vm.id.uuidString) {
-                        dragPreview(vm)
-                    }
-                    .onHover { isHovering in
-                        let next = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
-                        if hoveredId.value != next {
-                            withAnimation(reduceMotion ? nil : MizuMotion.quick) {
-                                hoveredId.value = next
+            if #available(macOS 13.0, *) {
+                ForEach(model.vms) { vm in
+                    vmRow(vm)
+                        .tag(vm.id)
+                        .contentShape(Rectangle())
+                        .draggable(vm.id.uuidString) {
+                            dragPreview(vm)
+                        }
+                        .onHover { isHovering in
+                            let next = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
+                            if hoveredId.value != next {
+                                withAnimation(reduceMotion ? nil : MizuMotion.quick) {
+                                    hoveredId.value = next
+                                }
                             }
                         }
+                        .contextMenu {
+                            vmContextMenu(vm)
+                        }
+                }
+                .dropDestination(for: String.self) { items, destination in
+                    Task { @MainActor in
+                        withAnimation(reduceMotion ? nil : MizuMotion.layout) {
+                            model.moveVMs(withIdStrings: items, to: destination)
+                        }
                     }
-                    .contextMenu {
-                        vmContextMenu(vm)
-                    }
-            }
-            .dropDestination(for: String.self) { items, destination in
-                Task { @MainActor in
+                }
+            } else {
+                ForEach(model.vms) { vm in
+                    vmRow(vm)
+                        .tag(vm.id)
+                        .contentShape(Rectangle())
+                        .onHover { isHovering in
+                            let next = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
+                            if hoveredId.value != next {
+                                withAnimation(reduceMotion ? nil : MizuMotion.quick) {
+                                    hoveredId.value = next
+                                }
+                            }
+                        }
+                        .contextMenu {
+                            vmContextMenu(vm)
+                        }
+                }
+                .onMove { source, destination in
                     withAnimation(reduceMotion ? nil : MizuMotion.layout) {
-                        model.moveVMs(withIdStrings: items, to: destination)
+                        model.moveVMs(from: source, to: destination)
                     }
                 }
             }

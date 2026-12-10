@@ -174,7 +174,7 @@ struct IconPickerSheet: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Color(nsColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(MizuColors.tertiaryFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .padding(.horizontal, 16)
             .padding(.top, 12)
 

@@ -3,26 +3,10 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var columnVisibility = StateBox<NavigationSplitViewVisibility>(.all)
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility.value) {
-            SidebarView()
-                .navigationSplitViewColumnWidth(min: 255, ideal: 285, max: 350)
-        } detail: {
-            if let vm = model.selectedVM {
-                VMDetailView(vm: vm)
-            } else {
-                emptyState
-            }
-        }
-        .onAppear {
-            model.openDisplayWindowAction = { id in
-                openWindow(id: "vm-display", value: id)
-            }
-        }
+        rootSplitContainer
         .overlay(alignment: .bottom) {
             if let toast = model.toastMessage {
                 HStack(spacing: 8) {
@@ -106,11 +90,34 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private var rootSplitContainer: some View {
+        if #available(macOS 13.0, *) {
+            ModernSplitContainer {
+                if let vm = model.selectedVM {
+                    VMDetailView(vm: vm)
+                } else {
+                    emptyState
+                }
+            }
+        } else {
+            NavigationView {
+                SidebarView()
+                    .frame(minWidth: 255, idealWidth: 285, maxWidth: 350)
+                if let vm = model.selectedVM {
+                    VMDetailView(vm: vm)
+                } else {
+                    emptyState
+                }
+            }
+        }
+    }
+
     private var emptyState: some View {
         VStack(spacing: 20) {
             ZStack {
                 Circle()
-                    .fill(Color(nsColor: .quaternarySystemFill))
+                    .fill(MizuColors.quaternaryFill)
                     .frame(width: 88, height: 88)
                     .mizuGlassCircle(.regular)
                 Image(systemName: "drop.halffull")
@@ -153,5 +160,20 @@ struct ContentView: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+@available(macOS 13.0, *)
+private struct ModernSplitContainer<Detail: View>: View {
+    @StateObject private var columnVisibility = StateBox<NavigationSplitViewVisibility>(.all)
+    @ViewBuilder let detail: () -> Detail
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility.value) {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 255, ideal: 285, max: 350)
+        } detail: {
+            detail()
+        }
     }
 }

@@ -17,8 +17,9 @@ final class QemuArgBuilderTests: XCTestCase {
 
         XCTAssertTrue(spec.executablePath.hasSuffix("qemu-system-i386"))
         XCTAssertTrue(spec.arguments.contains("pentium"))
-        XCTAssertTrue(spec.arguments.contains("tcg,tb-size=256"))
+        XCTAssertTrue(spec.arguments.contains("tcg,thread=single,tb-size=256"))
         XCTAssertTrue(spec.arguments.contains("cirrus-vga"))
+        XCTAssertTrue(spec.arguments.contains("file=/tmp/win95.qcow2,format=qcow2,if=ide,index=0,cache=writeback,aio=threads"))
         XCTAssertTrue(spec.arguments.contains("sb16,audiodev=snd0"))
         XCTAssertTrue(spec.arguments.contains { $0.contains("pcnet,netdev=net0") })
         XCTAssertTrue(spec.arguments.contains("if=none,id=cd0,media=cdrom,readonly=on,file=/tmp/drv.iso"))
@@ -57,7 +58,7 @@ final class QemuArgBuilderTests: XCTestCase {
         )
 
         XCTAssertTrue(spec.arguments.contains("tcg,thread=multi,tb-size=256"))
-        XCTAssertTrue(spec.arguments.contains("file=/tmp/xp.qcow2,format=qcow2,if=ide,index=0"))
+        XCTAssertTrue(spec.arguments.contains("file=/tmp/xp.qcow2,format=qcow2,if=ide,index=0,cache=writeback,aio=threads"))
         XCTAssertTrue(spec.arguments.contains("file=/tmp/data.qcow2,format=qcow2,if=ide,index=1"))
         XCTAssertTrue(spec.arguments.contains("ide-cd,drive=cd0,id=cdrom,bus=ide.1,unit=0"))
         XCTAssertTrue(spec.arguments.contains("qemu-vdagent,id=vdagent,name=vdagent,clipboard=on"))
@@ -103,5 +104,66 @@ final class QemuArgBuilderTests: XCTestCase {
     func testShellArgSplitter() {
         let parts = QemuArgBuilder.splitShellArgs(#"-snapshot -smbios "type=1,product=Test PC" -name 'My VM'"#)
         XCTAssertEqual(parts, ["-snapshot", "-smbios", "type=1,product=Test PC", "-name", "My VM"])
+    }
+
+    func testFullWindowsPresetMatrixAndWin95Aero() throws {
+        let requiredIds = ["win311", "win95", "win98", "winme", "winnt4", "win2000", "winxp", "vista-aero", "win7-aero", "win81", "win10", "win11", "linux"]
+        for id in requiredIds {
+            XCTAssertTrue(VMPreset.all.contains { $0.id == id }, "Missing preset \(id)")
+        }
+
+        let win11 = try XCTUnwrap(VMPreset.all.first { $0.id == "win11" })
+        XCTAssertEqual(win11.supportedArchitectures, [.aarch64, .x86_64])
+
+        let armCfg = win11.makeConfig(
+            name: "Win11 ARM64",
+            diskPath: "/tmp/w11.qcow2",
+            isoPath: nil,
+            architecture: .aarch64,
+            useHypervisor: true,
+            useAero3D: false
+        )
+        XCTAssertTrue(armCfg.useUEFI)
+        let armSpec = try QemuArgBuilder().build(
+            config: armCfg,
+            qmpSocketPath: "/tmp/test-w11.sock",
+            logsDir: "/tmp/mizu-xc-logs/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false
+        )
+        XCTAssertTrue(armSpec.arguments.contains("virt,highmem=on"))
+        XCTAssertTrue(armSpec.arguments.contains("qemu-xhci"))
+        if VMArchitecture.hostArchitecture == .aarch64 {
+            XCTAssertTrue(armSpec.arguments.contains("hvf"))
+        }
+
+        let fm = FileManager.default
+        let fakeRoot = "/tmp/mizuvm-fake-aero-w95-xc-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: "\(fakeRoot)/runtime/bin", withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: "\(fakeRoot)/runtime/lib", withIntermediateDirectories: true)
+        let fakeQemu = "\(fakeRoot)/runtime/bin/qemu-system-x86_64"
+        fm.createFile(atPath: fakeQemu, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        defer { try? fm.removeItem(atPath: fakeRoot) }
+
+        let win95 = try XCTUnwrap(VMPreset.all.first { $0.id == "win95" })
+        let aeroW95 = win95.makeConfig(
+            name: "Windows 95 3D",
+            diskPath: "/tmp/win95.qcow2",
+            isoPath: "/tmp/drv.iso",
+            architecture: .i386,
+            useHypervisor: false,
+            useAero3D: true
+        )
+        let aeroSpec = try QemuArgBuilder().build(
+            config: aeroW95,
+            qmpSocketPath: "/tmp/test-w95-aero.sock",
+            logsDir: "/tmp/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false,
+            customAeroRoot: fakeRoot
+        )
+        XCTAssertEqual(aeroSpec.executablePath, fakeQemu)
+        XCTAssertTrue(aeroSpec.arguments.contains("vmvga,vgpu=9,debug=off,vgamem_mb=64"))
+        XCTAssertTrue(aeroSpec.arguments.contains("pc,vmport=on"))
     }
 }

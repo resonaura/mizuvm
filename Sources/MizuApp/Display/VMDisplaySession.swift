@@ -40,6 +40,11 @@ final class VMDisplaySession: ObservableObject {
     private var frameCounter = 0
     private var fpsWindowStart = CFAbsoluteTimeGetCurrent()
 
+    // Lock-protected latest-frame coalescing slot prevents MainActor backlog at high FPS
+    private let frameSlotLock = NSLock()
+    private nonisolated(unsafe) var pendingFrame: (image: CGImage, width: Int, height: Int)?
+    private nonisolated(unsafe) var frameFlushScheduled = false
+
     init(vmId: UUID, socketPath: String, dynamicResolution: Bool, initialAbsolutePointer: Bool = true) {
         self.vmId = vmId
         self.socketPath = socketPath
@@ -90,7 +95,7 @@ final class VMDisplaySession: ObservableObject {
             client?.sendKey(down: true, keysym: key.fallbackKeysym, xtScancode: key.xtScancode)
         }
         Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(45))
+            try? await Task.sleep(nanoseconds: 45_000_000)
             guard let self else { return }
             for key in mapped.reversed() {
                 self.client?.sendKey(down: false, keysym: key.fallbackKeysym, xtScancode: key.xtScancode)
@@ -122,7 +127,7 @@ final class VMDisplaySession: ObservableObject {
         }
         resizeDebounceTask?.cancel()
         resizeDebounceTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(450))
+            try? await Task.sleep(nanoseconds: 450_000_000)
             guard !Task.isCancelled, let self, self.isConnected else { return }
             self.lastRequestedSize = (evenW, evenH)
             self.client?.sendSetDesktopSize(width: evenW, height: evenH)
@@ -170,23 +175,20 @@ final class VMDisplaySession: ObservableObject {
 
         case .frame(let fb):
             guard let img = Self.makeCGImage(from: fb) else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if self.guestWidth != fb.width || self.guestHeight != fb.height {
-                    self.guestWidth = fb.width
-                    self.guestHeight = fb.height
-                }
-                self.latestImage = img
-                self.onFrameImage?(img)
+            let shouldSchedule: Bool
+            frameSlotLock.lock()
+            pendingFrame = (img, fb.width, fb.height)
+            if !frameFlushScheduled {
+                frameFlushScheduled = true
+                shouldSchedule = true
+            } else {
+                shouldSchedule = false
+            }
+            frameSlotLock.unlock()
 
-                self.frameCounter += 1
-                let now = CFAbsoluteTimeGetCurrent()
-                let elapsed = now - self.fpsWindowStart
-                if elapsed >= 1.0 {
-                    self.fps = Int(round(Double(self.frameCounter) / elapsed))
-                    self.frameCounter = 0
-                    self.fpsWindowStart = now
-                }
+            guard shouldSchedule else { return }
+            Task { @MainActor [weak self] in
+                self?.drainPendingFrame()
             }
 
         case .serverClipboard(let text):
@@ -208,6 +210,31 @@ final class VMDisplaySession: ObservableObject {
                 self.statusText = reason ?? "Display disconnected"
                 self.client = nil
             }
+        }
+    }
+
+    private func drainPendingFrame() {
+        frameSlotLock.lock()
+        let next = pendingFrame
+        pendingFrame = nil
+        frameFlushScheduled = false
+        frameSlotLock.unlock()
+
+        guard let next else { return }
+        if guestWidth != next.width || guestHeight != next.height {
+            guestWidth = next.width
+            guestHeight = next.height
+        }
+        latestImage = next.image
+        onFrameImage?(next.image)
+
+        frameCounter += 1
+        let now = CFAbsoluteTimeGetCurrent()
+        let elapsed = now - fpsWindowStart
+        if elapsed >= 1.0 {
+            fps = Int(round(Double(frameCounter) / elapsed))
+            frameCounter = 0
+            fpsWindowStart = now
         }
     }
 

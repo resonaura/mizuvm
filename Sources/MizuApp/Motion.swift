@@ -4,7 +4,12 @@ import SwiftUI
 /// Subtle, Apple HIG-aligned motion curves used consistently across MizuVM.
 enum MizuMotion {
     /// Crisp micro-interactions (hover controls, selection rings, status dots).
-    static let quick = Animation.snappy(duration: 0.20, extraBounce: 0.0)
+    static var quick: Animation {
+        if #available(macOS 14.0, *) {
+            return .snappy(duration: 0.20, extraBounce: 0.0)
+        }
+        return .spring(response: 0.22, dampingFraction: 0.90)
+    }
     /// Calm cross-fades (VM switching, Overview/Console toggle, Settings sections).
     static let smooth = Animation.easeInOut(duration: 0.20)
     /// Gentle layout transitions (hero action dock, banners, list reordering).
@@ -38,7 +43,7 @@ struct StatusPulseDot: View {
             .onAppear {
                 updatePulse()
             }
-            .onChange(of: status) { _, _ in
+            .mizuOnChange(of: status) { _ in
                 updatePulse()
             }
     }
