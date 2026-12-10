@@ -11,14 +11,14 @@ public struct VMPreset: Identifiable, Sendable {
     public static let all: [VMPreset] = [
         VMPreset(
             id: "vista-aero",
-            title: "Windows Vista (Aero + DirectX 9)",
-            subtitle: "Patched QEMU VMVGA 3D + DXVK + MoltenVK Metal GPU",
+            title: "Windows Vista",
+            subtitle: "Aero Glass + DirectX 9 (VMVGA 3D Metal), AHCI",
             osFamily: .windowsVista,
             defaultDiskGB: 24,
             makeConfig: { name, diskPath, isoPath in
                 VMConfig(
                     name: name,
-                    notes: "Aero Glass + DirectX 9.0c via VMVGA 3D -> DXVK -> MoltenVK (Metal)",
+                    notes: "",
                     osFamily: .windowsVista,
                     backend: .aero3d,
                     architecture: .x86_64,
@@ -34,7 +34,7 @@ public struct VMPreset: Identifiable, Sendable {
                     vgpuGeneration: 9,
                     dynamicResolution: true,
                     diskPath: diskPath,
-                    diskBus: .ide,
+                    diskBus: .ahci,
                     cdromISOPath: isoPath,
                     audio: .usbAudio,
                     network: .e1000,

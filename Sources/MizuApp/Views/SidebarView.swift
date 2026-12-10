@@ -7,27 +7,19 @@ struct SidebarView: View {
     @StateObject private var confirmDeleteVM = StateBox<VMConfig?>(nil)
 
     var body: some View {
-        VStack(spacing: 0) {
-            List(selection: $model.selectedVMId) {
-                Section("Virtual Machines") {
-                    ForEach(model.vms) { vm in
-                        vmRow(vm)
-                            .tag(vm.id)
-                            .onHover { isHovering in
-                                hoveredId.value = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
-                            }
-                            .contextMenu {
-                                vmContextMenu(vm)
-                            }
+        List(selection: $model.selectedVMId) {
+            ForEach(model.vms) { vm in
+                vmRow(vm)
+                    .tag(vm.id)
+                    .onHover { isHovering in
+                        hoveredId.value = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
                     }
-                }
+                    .contextMenu {
+                        vmContextMenu(vm)
+                    }
             }
-            .listStyle(.sidebar)
-
-            runtimeStatusPill
-                .padding(.horizontal, 10)
-                .padding(.vertical, 10)
         }
+        .listStyle(.sidebar)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -101,45 +93,30 @@ struct SidebarView: View {
                     iconName: vm.effectiveIconName,
                     fallbackSymbol: vm.osFamily.sfSymbol,
                     accent: accent,
-                    size: 36,
-                    showGlassBackdrop: true
+                    size: 32,
+                    showGlassBackdrop: false
                 )
                 if state.status == .running || state.status == .starting {
                     Circle()
                         .fill(MizuTheme.statusColor(for: state.status))
-                        .frame(width: 9, height: 9)
+                        .frame(width: 8, height: 8)
                         .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
                         .offset(x: 2, y: 2)
                 }
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(vm.name)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
-                    if vm.backend == .aero3d {
-                        Text("3D")
-                            .font(.caption2.bold())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .mizuGlassCapsule(.regular, tint: MizuTheme.aeroCyan.opacity(0.32))
-                            .foregroundStyle(MizuTheme.aeroCyan)
-                    }
-                }
-                HStack(spacing: 5) {
-                    if vm.utmSuspendedWarning {
-                        Image(systemName: "pause.circle.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                        Text("Suspended in UTM")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    } else {
-                        Text("\(vm.architecture.rawValue) • \(MizuTheme.formatMB(vm.memoryMB))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                Text(vm.name)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                if vm.utmSuspendedWarning {
+                    Text("Suspended in UTM")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("\(vm.architecture.rawValue) • \(MizuTheme.formatMB(vm.memoryMB))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -160,7 +137,7 @@ struct SidebarView: View {
                         .mizuGlassCircle(.regular, interactive: true)
                 }
                 .buttonStyle(.plain)
-                .help(state.status == .running ? "ACPI Shut Down" : "Start VM")
+                .help(state.status == .running ? "Shut Down" : "Start")
             }
         }
         .padding(.vertical, 4)
@@ -170,7 +147,7 @@ struct SidebarView: View {
     private func vmContextMenu(_ vm: VMConfig) -> some View {
         let running = model.runtimeState(for: vm.id).status == .running
         if running {
-            Button("Shut Down (ACPI)") { model.gracefulShutdownVM(vm.id) }
+            Button("Shut Down") { model.gracefulShutdownVM(vm.id) }
             Button("Force Stop") { model.forceStopVM(vm.id) }
             Button("Snapshots…") { model.snapshotsVMId = vm.id }
         } else {
@@ -185,32 +162,5 @@ struct SidebarView: View {
         Button("Remove…", role: .destructive) {
             confirmDeleteVM.value = vm
         }
-    }
-
-    private var runtimeStatusPill: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(model.aeroRuntime != nil ? Color.green : Color.orange)
-                    .frame(width: 7, height: 7)
-                Text(model.aeroRuntime != nil ? "Aero 3D Metal Ready" : "Aero 3D Missing")
-                    .font(.caption2.weight(.semibold))
-                Spacer()
-                Image(systemName: "sparkles")
-                    .font(.caption2)
-                    .foregroundStyle(MizuTheme.aeroCyan)
-            }
-            HStack(spacing: 7) {
-                Circle()
-                    .fill((model.qemuX86Available || model.qemuI386Available) ? Color.green : Color.orange)
-                    .frame(width: 7, height: 7)
-                Text("QEMU \((model.qemuX86Available && model.qemuI386Available) ? "x86_64 + i386" : "Partial") • \(model.discoveredISOs.count) ISOs")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .mizuGlassRoundedRect(cornerRadius: 12, variant: .regular)
     }
 }

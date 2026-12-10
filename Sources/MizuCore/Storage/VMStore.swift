@@ -131,6 +131,7 @@ public final class VMStore: Sendable {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
         var found: [VMConfig] = []
+        var aeroFamilies = Set<VMOSFamily>()
 
         // 1. Discover Aero 3D Vista/Win7 disks inside aero-on-apple-silicon/vms/
         if let aero = locator.locateAeroRuntime() {
@@ -142,25 +143,29 @@ public final class VMStore: Sendable {
                     let isWin7 = lower.contains("win7") || lower.contains("windows7")
                     let presetId = isWin7 ? "win7-aero" : "vista-aero"
                     if let preset = VMPreset.all.first(where: { $0.id == presetId }) {
-                        let name = isWin7 ? "Windows 7 (Aero 3D)" : "Windows Vista (Aero + DX9)"
+                        let name = isWin7 ? "Windows 7" : "Windows Vista"
                         var cfg = preset.makeConfig(name, diskPath, aero.guestToolsISO)
                         let utmVistaShot = "\(home)/Downloads/Windows Vista.utm/screenshot.png"
                         if !isWin7 && fm.fileExists(atPath: utmVistaShot) {
                             cfg.screenshotPath = utmVistaShot
                         }
+                        aeroFamilies.insert(cfg.osFamily)
                         found.append(cfg)
                     }
                 }
             }
         }
 
-        // 2. Discover existing .utm bundles in ~/Downloads
+        // 2. Discover existing .utm bundles in ~/Downloads (skip OS families already covered by Aero 3D)
         let downloads = "\(home)/Downloads"
         let importer = UtmImporter()
         if let items = try? fm.contentsOfDirectory(atPath: downloads) {
             for item in items.sorted() where item.lowercased().hasSuffix(".utm") {
                 let bundle = "\(downloads)/\(item)"
                 if let cfg = try? importer.importBundle(at: bundle) {
+                    if aeroFamilies.contains(cfg.osFamily) {
+                        continue
+                    }
                     found.append(cfg)
                 }
             }

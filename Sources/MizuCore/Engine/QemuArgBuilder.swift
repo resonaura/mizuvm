@@ -177,7 +177,8 @@ public struct QemuArgBuilder: Sendable {
 
     private func machineArgs(config: VMConfig, isAero: Bool) -> [String] {
         if isAero {
-            return ["-M", "pc,vmport=on,hpet=on"]
+            let base = config.machine == .q35 ? "q35" : "pc"
+            return ["-M", "\(base),vmport=on,hpet=on"]
         }
         switch config.machine {
         case .pc:
@@ -295,6 +296,9 @@ public struct QemuArgBuilder: Sendable {
         }
         if config.architecture == .aarch64 {
             out.append(contentsOf: ["-device", "scsi-cd,drive=cd0,id=cdrom"])
+        } else if config.diskBus == .ahci {
+            ensureAHCI()
+            out.append(contentsOf: ["-device", "ide-cd,drive=cd0,id=cdrom,bus=ahci0.\(ahciPort)"])
         } else {
             out.append(contentsOf: ["-device", "ide-cd,drive=cd0,id=cdrom,bus=ide.1,unit=0"])
         }

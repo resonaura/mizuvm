@@ -184,12 +184,9 @@ public struct UtmImporter: Sendable {
         let screenshotPath = fm.fileExists(atPath: screenshotCandidate) ? screenshotCandidate : nil
         let usbTablet = (osFamily != .windows95 && osFamily != .windows98 && osFamily != .windowsME)
 
-        var notes = "Imported from UTM (\(URL(fileURLWithPath: bundlePath).lastPathComponent))"
-        if dispHw == "qxl-vga" {
-            notes += " • Mapped qxl-vga → VGA for standalone QEMU"
-        }
+        var notes = ""
         if isSuspended {
-            notes += " • WARNING: VM has a saved state in UTM. Shut it down cleanly in UTM before launching here."
+            notes = "Suspended in UTM — shut down in UTM before launching here."
         }
 
         let utmIcon = info["Icon"] as? String
