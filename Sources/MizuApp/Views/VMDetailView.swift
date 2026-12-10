@@ -154,13 +154,14 @@ struct VMDetailView: View {
     }
 
     private var heroStageCard: some View {
+        let shotVersion = model.screenshotVersions[vm.id] ?? 0
         let heroImage = vm.screenshotPath.flatMap { NSImage(contentsOfFile: $0) }
         let hasImage = heroImage != nil
         let titleColor: Color = hasImage ? .white : .primary
         let subtitleColor: Color = hasImage ? .white.opacity(0.80) : .secondary
 
         return ZStack {
-            ProgressiveBlurHero(image: heroImage, transitionKey: "\(vm.id.uuidString)-\(vm.screenshotPath ?? "")")
+            ProgressiveBlurHero(image: heroImage, transitionKey: "\(vm.id.uuidString)-\(vm.screenshotPath ?? "")-\(shotVersion)")
 
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {

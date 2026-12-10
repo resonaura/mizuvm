@@ -21,6 +21,7 @@ final class AppModel: ObservableObject {
     @Published var qemuX86Available: Bool = false
     @Published var qemuI386Available: Bool = false
     @Published var diskStatsCache: [UUID: VMDiskStats] = [:]
+    @Published var screenshotVersions: [UUID: Int] = [:]
 
     @Published var showingNewVM = false
     @Published var editingVM: VMConfig?
@@ -37,6 +38,7 @@ final class AppModel: ObservableObject {
     let locator: RuntimeLocator
     let argBuilder: QemuArgBuilder
     var runner: ProcessRunner!
+    var screenshotSchedulerTask: Task<Void, Never>?
     private var appActiveObserver: NSObjectProtocol?
 
     init(store: VMStore = VMStore(), locator: RuntimeLocator = .shared) {
@@ -367,7 +369,18 @@ final class AppModel: ObservableObject {
     }
 
     func stopAllOnQuit() {
-        for (_, session) in displaySessions {
+        screenshotSchedulerTask?.cancel()
+        screenshotSchedulerTask = nil
+        for (vmId, session) in displaySessions {
+            if let img = session.latestImage, !ScreenshotCodec.isMostlyBlank(img) {
+                let png = store.screenshotPath(for: vmId)
+                if (try? ScreenshotCodec.savePNG(img, to: png)) != nil,
+                   let idx = vms.firstIndex(where: { $0.id == vmId }),
+                   vms[idx].screenshotPath != png {
+                    vms[idx].screenshotPath = png
+                    persist()
+                }
+            }
             session.disconnect()
         }
         displaySessions.removeAll()
@@ -431,5 +444,11 @@ final class AppModel: ObservableObject {
             refreshAllDiskStats()
         }
         runtimeStates[event.vmId] = state
+        if case .started = event.kind {
+            scheduleInitialAutoScreenshot(for: event.vmId)
+            syncAutoScreenshotTimer()
+        } else if case .exited = event.kind {
+            syncAutoScreenshotTimer()
+        }
     }
 }

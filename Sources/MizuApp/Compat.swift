@@ -89,9 +89,10 @@ final class DisplayWindowManager {
             forName: NSWindow.willCloseNotification,
             object: win,
             queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+        ) { [weak self, weak model] _ in
+            Task { @MainActor [weak self, weak model] in
                 guard let self else { return }
+                model?.captureScreenshot(vmId, silent: true)
                 self.windows.removeValue(forKey: vmId)
                 if let obs = self.closeObservers.removeValue(forKey: vmId) {
                     NotificationCenter.default.removeObserver(obs)

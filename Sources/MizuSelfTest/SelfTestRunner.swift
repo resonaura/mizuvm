@@ -1,3 +1,4 @@
+import CoreGraphics
 import Darwin
 import Foundation
 import MizuCore
@@ -36,6 +37,7 @@ struct MizuSelfTestRunner {
             ("RfbClient Live Unix Socket Handshake + BGRA Frame", testLiveRfbLoopback),
             ("QmpClient Reachability Probe (Live vs Missing)", testQmpReachability),
             ("ProcessRunner External Reattach + Sync Shutdown", testAttachAndStopAllSync),
+            ("ScreenshotCodec Blank Filter + Atomic PNG Encode", testScreenshotCodec),
         ]
 
         var passed = 0
@@ -286,5 +288,32 @@ struct MizuSelfTestRunner {
         try assertEq(snaps[0].tag, "clean-aero")
         try assertEq(snaps[1].tag, "before-dx")
         try assertEq(snaps[1].vmSize, "76.3 MiB")
+    }
+
+    static func testScreenshotCodec() throws {
+        func solid(_ r: UInt8, _ g: UInt8, _ b: UInt8) throws -> CGImage {
+            var bytes = [UInt8](repeating: 0, count: 16 * 16 * 4)
+            for i in stride(from: 0, to: bytes.count, by: 4) {
+                bytes[i] = r; bytes[i + 1] = g; bytes[i + 2] = b; bytes[i + 3] = 255
+            }
+            guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+                  let img = CGImage(
+                    width: 16, height: 16, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 64,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+                  ) else {
+                throw AssertionFailure(description: "Failed constructing test CGImage")
+            }
+            return img
+        }
+        try assertTrue(ScreenshotCodec.isMostlyBlank(try solid(0, 0, 0)), "black frame should be blank")
+        let teal = try solid(0, 128, 128)
+        try assertTrue(!ScreenshotCodec.isMostlyBlank(teal), "Win95 teal desktop must not be blank")
+        let path = "/tmp/mizuvm-self-shot-\(getpid()).png"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try ScreenshotCodec.savePNG(teal, to: path)
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        try assertEq(Array(data.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
     }
 }

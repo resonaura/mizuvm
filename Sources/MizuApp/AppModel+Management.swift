@@ -155,6 +155,7 @@ extension AppModel {
     // MARK: - QMP & Guest Controls
 
     func gracefulShutdownVM(_ id: UUID) {
+        captureScreenshot(id, silent: true)
         guard let sock = runtimeState(for: id).qmpSocketPath else {
             forceStopVM(id)
             return
@@ -191,6 +192,7 @@ extension AppModel {
     }
 
     func forceStopVM(_ id: UUID) {
+        captureScreenshot(id, silent: true)
         Task {
             await runner.forceStop(id)
         }
@@ -239,23 +241,93 @@ extension AppModel {
         }
     }
 
-    func captureScreenshot(_ id: UUID) {
+    func captureScreenshot(_ id: UUID, silent: Bool = false) {
+        let png = store.screenshotPath(for: id)
+
+        // Zero-overhead native path: encode latest in-memory RFB framebuffer directly without stalling QEMU
+        if let image = displaySessions[id]?.latestImage {
+            Task.detached(priority: .utility) { [weak self] in
+                if silent && ScreenshotCodec.isMostlyBlank(image) {
+                    return
+                }
+                do {
+                    try ScreenshotCodec.savePNG(image, to: png)
+                    await MainActor.run { [weak self] in
+                        self?.recordUpdatedScreenshot(vmId: id, pngPath: png, silent: silent)
+                    }
+                } catch {
+                    if !silent {
+                        await MainActor.run { [weak self] in
+                            self?.errorMessage = "Screenshot failed: \(error.localizedDescription)"
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // External QEMU window fallback via QMP screendump
         guard let sock = runtimeState(for: id).qmpSocketPath else { return }
         let ppm = "/tmp/mizuvm-shot-\(id.uuidString.prefix(8)).ppm"
-        let png = store.screenshotPath(for: id)
-        Task.detached {
+        Task.detached(priority: .utility) { [weak self] in
             do {
                 try QmpClient(socketPath: sock).screendump(toPPMPath: ppm)
                 try VMStore.convertPPMToPNG(ppmPath: ppm, pngPath: png)
                 await MainActor.run { [weak self] in
-                    guard let self, var vm = self.vms.first(where: { $0.id == id }) else { return }
-                    vm.screenshotPath = png
-                    self.updateVM(vm)
-                    self.showToast("Screenshot captured")
+                    self?.recordUpdatedScreenshot(vmId: id, pngPath: png, silent: silent)
                 }
             } catch {
-                await MainActor.run { [weak self] in
-                    self?.errorMessage = "Screenshot failed: \(error.localizedDescription)"
+                if !silent {
+                    await MainActor.run { [weak self] in
+                        self?.errorMessage = "Screenshot failed: \(error.localizedDescription)"
+                    }
+                }
+            }
+        }
+    }
+
+    private func recordUpdatedScreenshot(vmId: UUID, pngPath: String, silent: Bool) {
+        guard let idx = vms.firstIndex(where: { $0.id == vmId }) else { return }
+        if vms[idx].screenshotPath != pngPath {
+            vms[idx].screenshotPath = pngPath
+            persist()
+        }
+        screenshotVersions[vmId, default: 0] += 1
+        if !silent {
+            showToast("Screenshot captured")
+        }
+    }
+
+    /// Captures a first preview ~8 seconds after boot so newly started VMs update quickly.
+    func scheduleInitialAutoScreenshot(for vmId: UUID) {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard let self, self.runtimeState(for: vmId).status == .running else { return }
+            self.captureScreenshot(vmId, silent: true)
+        }
+    }
+
+    /// Runs a UTM-style periodic preview refresher (every 20 seconds) while any VM is running,
+    /// and automatically stops when all VMs are powered off (0% idle overhead).
+    func syncAutoScreenshotTimer() {
+        let anyRunning = runtimeStates.values.contains { $0.status == .running }
+        if !anyRunning {
+            screenshotSchedulerTask?.cancel()
+            screenshotSchedulerTask = nil
+            return
+        }
+        guard screenshotSchedulerTask == nil else { return }
+        screenshotSchedulerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard !Task.isCancelled, let self else { break }
+                let runningIds = self.runtimeStates.compactMap { $0.value.status == .running ? $0.key : nil }
+                if runningIds.isEmpty {
+                    self.screenshotSchedulerTask = nil
+                    break
+                }
+                for vmId in runningIds {
+                    self.captureScreenshot(vmId, silent: true)
                 }
             }
         }
