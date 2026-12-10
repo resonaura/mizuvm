@@ -301,7 +301,7 @@ struct SidebarView: View {
             Button {
                 model.driverGuideVMId = vm.id
             } label: {
-                Label("Guest Drivers…", systemImage: "wrench.and.screwdriver")
+                Label("Guest Drivers…", systemImage: "questionmark.circle")
             }
         }
 

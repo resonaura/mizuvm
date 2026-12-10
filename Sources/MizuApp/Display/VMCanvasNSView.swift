@@ -36,6 +36,7 @@ final class VMCanvasNSView: NSView {
 
     var buttonMask: UInt8 = 0
     var activeModifierFlags: NSEvent.ModifierFlags = []
+    var suppressCaptureComboReleases = false
     var mouseCaptured = false
     var cursorIsHidden = false
     var captureGraceUntil: CFAbsoluteTime = 0
@@ -47,6 +48,7 @@ final class VMCanvasNSView: NSView {
     var lastAbsoluteY: Double = 384
 
     private var windowObserver: NSObjectProtocol?
+    private var becomeKeyObserver: NSObjectProtocol?
 
     init(session: VMDisplaySession, usesAbsoluteMouse: Bool) {
         self.session = session
@@ -126,6 +128,10 @@ final class VMCanvasNSView: NSView {
             NotificationCenter.default.removeObserver(obs)
             windowObserver = nil
         }
+        if let obs = becomeKeyObserver {
+            NotificationCenter.default.removeObserver(obs)
+            becomeKeyObserver = nil
+        }
     }
 
     private func bindSession(_ newSession: VMDisplaySession) {
@@ -159,6 +165,10 @@ final class VMCanvasNSView: NSView {
             NotificationCenter.default.removeObserver(obs)
             windowObserver = nil
         }
+        if let obs = becomeKeyObserver {
+            NotificationCenter.default.removeObserver(obs)
+            becomeKeyObserver = nil
+        }
         if let win = window {
             win.acceptsMouseMovedEvents = true
             win.makeFirstResponder(self)
@@ -189,6 +199,16 @@ final class VMCanvasNSView: NSView {
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.releaseMouseCapture()
+                }
+            }
+            becomeKeyObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification,
+                object: win,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.window?.makeFirstResponder(self)
                 }
             }
         }

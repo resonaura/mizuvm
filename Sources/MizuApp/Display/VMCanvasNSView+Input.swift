@@ -172,10 +172,30 @@ extension VMCanvasNSView {
 
     func handleFlagsChanged(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let wasCaptureCombo = activeModifierFlags.contains([.control, .option])
+        let isCaptureCombo = flags.contains([.control, .option])
 
-        if mouseCaptured && flags.contains([.control, .option]) {
-            releaseMouseCapture()
+        if isCaptureCombo && !wasCaptureCombo, let session, session.isConnected {
+            // Clear whichever of Control / Option went down first so it stays released in the guest.
+            if activeModifierFlags.contains(.control) {
+                session.sendKey(down: false, macKeyCode: 0x3B)
+                session.sendKey(down: false, macKeyCode: 0x3E)
+            }
+            if activeModifierFlags.contains(.option) {
+                session.sendKey(down: false, macKeyCode: 0x3A)
+                session.sendKey(down: false, macKeyCode: 0x3D)
+            }
+            setMouseCapture(!mouseCaptured)
+            suppressCaptureComboReleases = true
             activeModifierFlags = flags
+            return
+        }
+
+        if suppressCaptureComboReleases {
+            activeModifierFlags = flags
+            if !flags.contains(.control) && !flags.contains(.option) {
+                suppressCaptureComboReleases = false
+            }
             return
         }
 

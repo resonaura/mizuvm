@@ -139,7 +139,7 @@ struct VMDisplayWindow: View {
             Button {
                 showingDriverGuide.value = true
             } label: {
-                Label("Guest Drivers", systemImage: "wrench.and.screwdriver")
+                Label("Guest Drivers", systemImage: "questionmark.circle")
             }
             .help("How to install graphics, sound and network drivers")
         }
@@ -174,7 +174,7 @@ struct VMDisplayWindow: View {
                 Button {
                     showingDriverGuide.value = true
                 } label: {
-                    Label("How to Install Drivers…", systemImage: "wrench.and.screwdriver")
+                    Label("How to Install Drivers…", systemImage: "questionmark.circle")
                 }
             }
         } label: {
@@ -278,7 +278,9 @@ private struct VMDisplayToolbarStatus: View {
         if session.isMouseCaptured {
             text += " · Press ⌃⌥ to release mouse"
         } else if !session.isAbsolutePointer {
-            text += " · Click to capture mouse"
+            text += " · Click or press ⌃⌥ to capture mouse"
+        } else {
+            text += " · Press ⌃⌥ to capture"
         }
         return text
     }
@@ -298,7 +300,7 @@ private struct VMDisplayToolbarSessionControls: View {
             session.isMouseCaptured.toggle()
         } label: {
             Label(
-                session.isMouseCaptured ? "Release Mouse (⌃⌥)" : "Capture Mouse",
+                session.isMouseCaptured ? "Release Mouse (⌃⌥)" : "Capture Mouse (⌃⌥)",
                 systemImage: session.isMouseCaptured ? "cursorarrow.click.badge.clock" : "cursorarrow.motionlines"
             )
         }

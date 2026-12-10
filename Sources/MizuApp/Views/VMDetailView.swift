@@ -101,7 +101,7 @@ struct VMDetailView: View {
                     Button {
                         model.driverGuideVMId = vm.id
                     } label: {
-                        Label("Guest Drivers", systemImage: "wrench.and.screwdriver")
+                        Label("Guest Drivers", systemImage: "questionmark.circle")
                     }
                     .help("How to install graphics, sound and network drivers")
                 }
@@ -380,7 +380,7 @@ struct VMDetailView: View {
                 Button {
                     model.driverGuideVMId = vm.id
                 } label: {
-                    Label("How to Install Drivers…", systemImage: "wrench.and.screwdriver")
+                    Label("How to Install Drivers…", systemImage: "questionmark.circle")
                 }
             }
         } label: {

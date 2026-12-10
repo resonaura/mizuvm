@@ -178,10 +178,6 @@ private struct DisplaySessionTouchBar: View {
 
     private static let retroKeys: [RetroKeyDef] = [
         RetroKeyDef(id: "esc", label: "Esc", keyCodes: [0x35]),
-        RetroKeyDef(id: "win", label: "Win", keyCodes: [0x37]),
-        RetroKeyDef(id: "alt-tab", label: "Alt+Tab", keyCodes: [0x3A, 0x30]),
-        RetroKeyDef(id: "alt-f4", label: "Alt+F4", keyCodes: [0x3A, 0x76]),
-        RetroKeyDef(id: "prtsc", label: "PrtSc", keyCodes: [0x69]),
         RetroKeyDef(id: "f1", label: "F1", keyCodes: [0x7A]),
         RetroKeyDef(id: "f2", label: "F2", keyCodes: [0x78]),
         RetroKeyDef(id: "f3", label: "F3", keyCodes: [0x63]),
@@ -194,6 +190,10 @@ private struct DisplaySessionTouchBar: View {
         RetroKeyDef(id: "f10", label: "F10", keyCodes: [0x6D]),
         RetroKeyDef(id: "f11", label: "F11", keyCodes: [0x67]),
         RetroKeyDef(id: "f12", label: "F12", keyCodes: [0x6F]),
+        RetroKeyDef(id: "win", label: "Win", keyCodes: [0x37]),
+        RetroKeyDef(id: "alt-tab", label: "Alt+Tab", keyCodes: [0x3A, 0x30]),
+        RetroKeyDef(id: "alt-f4", label: "Alt+F4", keyCodes: [0x3A, 0x76]),
+        RetroKeyDef(id: "prtsc", label: "PrtSc", keyCodes: [0x69]),
     ]
 
     var body: some View {
@@ -202,10 +202,6 @@ private struct DisplaySessionTouchBar: View {
                 showKeyStrip.value = false
             } label: {
                 Image(systemName: "chevron.left")
-            }
-
-            Button("Ctrl+Alt+Del") {
-                model.sendCtrlAltDel(vm.id)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -218,7 +214,7 @@ private struct DisplaySessionTouchBar: View {
                     }
                 }
             }
-            .frame(minWidth: 340, maxWidth: 720)
+            .frame(minWidth: 420, maxWidth: .infinity)
         } else {
             Button {
                 showKeyStrip.value = true
@@ -242,7 +238,7 @@ private struct DisplaySessionTouchBar: View {
                 session.isMouseCaptured.toggle()
             } label: {
                 Label(
-                    session.isMouseCaptured ? "Release ⌃⌥" : "Mouse",
+                    session.isMouseCaptured ? "Release ⌃⌥" : "Mouse ⌃⌥",
                     systemImage: session.isMouseCaptured ? "cursorarrow.click.badge.clock" : "cursorarrow.motionlines"
                 )
             }
