@@ -79,8 +79,8 @@ struct NewVMSheet: View {
 
     private var hostSummary: String {
         VMArchitecture.hostArchitecture == .aarch64
-            ? "Apple Silicon (ARM64 HVF)"
-            : "Intel Mac (x86_64 HVF)"
+            ? "Apple Silicon (ARM64, Apple Hypervisor)"
+            : "Intel Mac (x64, Apple Hypervisor)"
     }
 
     private var executionModeDescription: String {
@@ -88,7 +88,7 @@ struct NewVMSheet: View {
         case .virtualize:
             return VMArchitecture.hostArchitecture == .aarch64
                 ? "Native Apple Hypervisor speed for ARM64 operating systems (Windows 10/11 ARM, Linux)."
-                : "Native Apple Hypervisor speed for x86/x86_64 operating systems (Windows 3.11–11, Linux)."
+                : "Native Apple Hypervisor speed for x86 and x64 operating systems (Windows 3.11–11, Linux)."
         case .emulate:
             return "QEMU TCG with optional Aero 3D Metal acceleration for any CPU architecture (Windows 3.11–11, Linux)."
         }

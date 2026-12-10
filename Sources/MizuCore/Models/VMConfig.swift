@@ -9,16 +9,25 @@ public enum VMArchitecture: String, Codable, CaseIterable, Sendable, Identifiabl
 
     public var label: String {
         switch self {
-        case .x86_64: return "x86_64 (64-bit / 32-bit PC)"
-        case .i386: return "i386 (32-bit Vintage PC)"
-        case .aarch64: return "ARM64 (Apple Silicon / ARM)"
+        case .x86_64: return "x64 (64-bit PC)"
+        case .i386: return "x86 (32-bit PC)"
+        case .aarch64: return "ARM64 (Apple Silicon)"
         }
     }
 
     public var shortLabel: String {
         switch self {
-        case .x86_64: return "x86_64"
+        case .x86_64: return "x64 (64-bit)"
         case .i386: return "x86 (32-bit)"
+        case .aarch64: return "ARM64"
+        }
+    }
+
+    /// Compact human-readable name for badges and subtitles (never the raw QEMU identifier).
+    public var displayName: String {
+        switch self {
+        case .x86_64: return "x64"
+        case .i386: return "x86"
         case .aarch64: return "ARM64"
         }
     }
@@ -84,9 +93,9 @@ public enum VMMachine: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var label: String {
         switch self {
-        case .pc: return "pc (i440FX — Win95/98/ME/XP/Aero)"
-        case .q35: return "q35 (ICH9 PCIe — Vista/7/10)"
-        case .virt: return "virt (ARM64 HVF)"
+        case .pc: return "PC i440FX (Windows 95 – XP)"
+        case .q35: return "Q35 ICH9 PCIe (Vista and later)"
+        case .virt: return "ARM Virtual Machine"
         }
     }
 }
@@ -101,11 +110,22 @@ public enum VMDisplayHardware: String, Codable, CaseIterable, Sendable, Identifi
 
     public var id: String { rawValue }
 
+    public var shortName: String {
+        switch self {
+        case .vmvga: return "VMware SVGA 3D"
+        case .stdVGA: return "Standard VGA"
+        case .cirrus: return "Cirrus VGA"
+        case .vmwareSVGA: return "VMware SVGA II"
+        case .virtioVGA: return "VirtIO GPU"
+        case .ramfb: return "RAM Framebuffer"
+        }
+    }
+
     public var label: String {
         switch self {
         case .vmvga: return "VMware SVGA 3D (Aero + DirectX 9 Metal)"
-        case .stdVGA: return "Standard VGA / Bochs VBE (vmdisp9x / XP / Vista)"
-        case .cirrus: return "Cirrus CLGD 5446 (Native Win95/98/ME)"
+        case .stdVGA: return "Standard VGA / Bochs VBE (XP, Vista)"
+        case .cirrus: return "Cirrus CLGD 5446 (Windows 95, 98, ME)"
         case .vmwareSVGA: return "VMware SVGA II (2D)"
         case .virtioVGA: return "VirtIO VGA (Linux / Modern)"
         case .ramfb: return "RAMFB (ARM64)"
@@ -120,10 +140,18 @@ public enum VMDiskBus: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
+    public var shortName: String {
+        switch self {
+        case .ide: return "IDE"
+        case .ahci: return "SATA"
+        case .virtio: return "VirtIO"
+        }
+    }
+
     public var label: String {
         switch self {
         case .ide: return "IDE (Max Compatibility)"
-        case .ahci: return "AHCI / SATA (Faster Vista/7+)"
+        case .ahci: return "SATA / AHCI (Vista and later)"
         case .virtio: return "VirtIO Block (Fastest with Driver)"
         }
     }
@@ -139,14 +167,25 @@ public enum VMAudioHardware: String, Codable, CaseIterable, Sendable, Identifiab
 
     public var id: String { rawValue }
 
+    public var shortName: String {
+        switch self {
+        case .none: return "No Audio"
+        case .usbAudio: return "USB Audio"
+        case .intelHDA: return "Intel HD Audio"
+        case .ac97: return "AC97"
+        case .es1370: return "Creative ES1370"
+        case .sb16: return "Sound Blaster 16"
+        }
+    }
+
     public var label: String {
         switch self {
         case .none: return "Disabled"
         case .usbAudio: return "USB Audio (Recommended for Vista)"
-        case .intelHDA: return "Intel HD Audio (Win7+)"
-        case .ac97: return "Intel AC97 (WinXP / 98 / ME)"
-        case .es1370: return "Creative AudioPCI ES1370 (Win98 / ME / XP)"
-        case .sb16: return "Sound Blaster 16 (Win95 / 98 / DOS)"
+        case .intelHDA: return "Intel HD Audio (Windows 7 and later)"
+        case .ac97: return "Intel AC97 (Windows 98, ME, XP)"
+        case .es1370: return "Creative AudioPCI ES1370 (Windows 98, ME, XP)"
+        case .sb16: return "Sound Blaster 16 (DOS, Windows 95, 98)"
         }
     }
 }
@@ -160,13 +199,23 @@ public enum VMNetworkHardware: String, Codable, CaseIterable, Sendable, Identifi
 
     public var id: String { rawValue }
 
+    public var shortName: String {
+        switch self {
+        case .none: return "No Network"
+        case .e1000: return "Intel e1000"
+        case .rtl8139: return "Realtek RTL8139"
+        case .pcnet: return "AMD PCnet"
+        case .virtioNet: return "VirtIO Net"
+        }
+    }
+
     public var label: String {
         switch self {
         case .none: return "Disabled"
-        case .e1000: return "Intel PRO/1000 e1000 (Built-in Vista/7)"
-        case .rtl8139: return "Realtek RTL8139 (Built-in XP/Vista)"
-        case .pcnet: return "AMD PCnet (Built-in Win95/98/ME)"
-        case .virtioNet: return "VirtIO Net (Linux / VirtIO Driver)"
+        case .e1000: return "Intel PRO/1000 (Vista, 7 built-in)"
+        case .rtl8139: return "Realtek RTL8139 (XP, Vista built-in)"
+        case .pcnet: return "AMD PCnet (Windows 95, 98, ME built-in)"
+        case .virtioNet: return "VirtIO Net (Linux, VirtIO driver)"
         }
     }
 }

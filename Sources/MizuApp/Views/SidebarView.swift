@@ -169,7 +169,7 @@ struct SidebarView: View {
                         .font(.caption)
                         .foregroundStyle(MizuTheme.warning)
                 } else {
-                    Text("\(vm.architecture.rawValue) • \(MizuTheme.formatMB(vm.memoryMB))")
+                    Text("\(vm.architecture.displayName) • \(MizuTheme.formatMB(vm.memoryMB))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -219,7 +219,7 @@ struct SidebarView: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(Color(nsColor: .labelColor))
                     .lineLimit(1)
-                Text("\(vm.architecture.rawValue) • \(MizuTheme.formatMB(vm.memoryMB))")
+                Text("\(vm.architecture.displayName) • \(MizuTheme.formatMB(vm.memoryMB))")
                     .font(.caption)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     .lineLimit(1)

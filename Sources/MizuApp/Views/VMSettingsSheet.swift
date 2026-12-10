@@ -315,7 +315,7 @@ struct VMSettingsSheet: View {
                         Text(URL(fileURLWithPath: extra.path).lastPathComponent)
                             .lineLimit(1)
                         Spacer()
-                        Text(extra.bus.rawValue.uppercased())
+                        Text(extra.bus.shortName)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Button(role: .destructive) {

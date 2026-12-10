@@ -248,7 +248,7 @@ final class AppModel: ObservableObject {
         ) {
             return spec.shellPreview
         }
-        return "(QEMU runtime not available for \(config.architecture.rawValue) / \(config.backend.label))"
+        return "(QEMU runtime not available for \(config.architecture.displayName) / \(config.backend.label))"
     }
 
     func openDisplayWindow(_ id: UUID) {

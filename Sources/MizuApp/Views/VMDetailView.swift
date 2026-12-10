@@ -293,9 +293,9 @@ struct VMDetailView: View {
         let stats = model.diskStatsCache[vm.id]
         let diskLabel: String = {
             if let stats {
-                return "\(MizuTheme.formatBytes(stats.physicalBytes)) / \(MizuTheme.formatBytes(stats.virtualBytes)) • \(vm.diskBus.rawValue.uppercased())"
+                return "\(MizuTheme.formatBytes(stats.physicalBytes)) / \(MizuTheme.formatBytes(stats.virtualBytes)) • \(vm.diskBus.shortName)"
             }
-            return "\(URL(fileURLWithPath: vm.diskPath).lastPathComponent) • \(vm.diskBus.rawValue.uppercased())"
+            return "\(URL(fileURLWithPath: vm.diskPath).lastPathComponent) • \(vm.diskBus.shortName)"
         }()
 
         let isNativeHvf = vm.useHypervisor && vm.architecture.canVirtualizeOnCurrentHost
@@ -303,11 +303,11 @@ struct VMDetailView: View {
         let fwTag = vm.useUEFI ? " • UEFI" : ""
 
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            infoTile("System", "\(vm.architecture.shortLabel) • \(vm.cpuModel) • \(vm.cpuCores) cores\(fwTag)", icon: "cpu")
+            infoTile("System", "\(vm.architecture.displayName) • \(vm.cpuModel) • \(vm.cpuCores) cores\(fwTag)", icon: "cpu")
             infoTile("Memory", "\(MizuTheme.formatMB(vm.memoryMB)) • \(accelLabel)", icon: "memorychip")
-            infoTile("Display", vm.backend == .aero3d ? "SVGA 3D (Metal) • \(vm.vramMB) MB" : "\(vm.display.rawValue) • \(vm.vramMB) MB", icon: "display")
+            infoTile("Display", vm.backend == .aero3d ? "SVGA 3D (Metal) • \(vm.vramMB) MB" : "\(vm.display.shortName) • \(vm.vramMB) MB", icon: "display")
             infoTile("Storage", diskLabel, icon: "internaldrive")
-            infoTile("Audio & Network", "\(vm.audio.rawValue) • \(vm.network.rawValue)", icon: "network")
+            infoTile("Audio & Network", "\(vm.audio.shortName) • \(vm.network.shortName)", icon: "network")
             infoTile("CD / DVD", vm.cdromISOPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Empty", icon: "opticaldisc")
         }
     }

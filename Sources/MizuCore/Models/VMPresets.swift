@@ -64,7 +64,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "win11",
             title: "Windows 11",
-            subtitle: "ARM64 (Native HVF on Apple Silicon) or x86_64 (HVF on Intel / Aero 3D)",
+            subtitle: "ARM64 on Apple Silicon (native) or x64 on Intel Macs, Aero 3D Metal",
             osFamily: .windows11,
             defaultDiskGB: 64,
             supportedArchitectures: [.aarch64, .x86_64],
@@ -99,7 +99,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "win10",
             title: "Windows 10",
-            subtitle: "ARM64 (Native HVF on Apple Silicon) or x86_64 (HVF on Intel / Aero 3D)",
+            subtitle: "ARM64 on Apple Silicon (native) or x64 on Intel Macs, Aero 3D Metal",
             osFamily: .windows10,
             defaultDiskGB: 48,
             supportedArchitectures: [.aarch64, .x86_64],
@@ -134,7 +134,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "win81",
             title: "Windows 8 / 8.1",
-            subtitle: "64-bit or 32-bit, Aero 3D Metal (VMVGA), AHCI, Intel HDA + e1000",
+            subtitle: "64-bit or 32-bit, Aero 3D Metal, AHCI, Intel HD Audio + Intel e1000",
             osFamily: .windows8,
             defaultDiskGB: 32,
             supportedArchitectures: [.x86_64, .i386],
@@ -157,7 +157,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "win7-aero",
             title: "Windows 7",
-            subtitle: "Aero Glass + DirectX 9 (VMVGA 3D Metal), AHCI, Intel HDA + e1000",
+            subtitle: "Aero Glass + DirectX 9 on Metal, AHCI, Intel HD Audio + Intel e1000",
             osFamily: .windows7,
             defaultDiskGB: 32,
             supportedArchitectures: [.x86_64, .i386],
@@ -180,7 +180,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "vista-aero",
             title: "Windows Vista",
-            subtitle: "Aero Glass + DirectX 9 (VMVGA 3D Metal), AHCI, USB Audio + e1000",
+            subtitle: "Aero Glass + DirectX 9 on Metal, AHCI, USB Audio + Intel e1000",
             osFamily: .windowsVista,
             defaultDiskGB: 24,
             supportedArchitectures: [.x86_64, .i386],
@@ -203,7 +203,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "winxp",
             title: "Windows XP SP3",
-            subtitle: "SVGA 3D Metal (VMVGA + OpenGL), 2-core MTTCG, AC97 + RTL8139",
+            subtitle: "SVGA 3D on Metal, 2-core MTTCG, AC97 + Realtek RTL8139",
             osFamily: .windowsXP,
             defaultDiskGB: 12,
             supportedArchitectures: [.x86_64, .i386],
@@ -226,7 +226,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "win2000",
             title: "Windows 2000 SP4",
-            subtitle: "SVGA 3D Metal (VMVGA), Pentium III, 512 MB RAM, AC97 + RTL8139",
+            subtitle: "SVGA 3D on Metal, Pentium III, 512 MB RAM, AC97 + Realtek RTL8139",
             osFamily: .windows2000,
             defaultDiskGB: 8,
             supportedArchitectures: [.i386],
@@ -249,7 +249,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "winnt4",
             title: "Windows NT 4.0",
-            subtitle: "Pentium II, 256 MB RAM, SVGA / Standard VGA, SB16 + PCnet",
+            subtitle: "Pentium II, 256 MB RAM, Standard VGA, Sound Blaster 16 + AMD PCnet",
             osFamily: .windowsNT4,
             defaultDiskGB: 4,
             supportedArchitectures: [.i386],
@@ -272,7 +272,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "winme",
             title: "Windows ME",
-            subtitle: "SVGA 3D Metal (vmdisp9x + DirectX 9), 512 MB RAM, AC97 + RTL8139",
+            subtitle: "SVGA 3D on Metal (DirectX 9), 512 MB RAM, AC97 + Realtek RTL8139",
             osFamily: .windowsME,
             defaultDiskGB: 4,
             supportedArchitectures: [.i386],
@@ -295,7 +295,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "win98",
             title: "Windows 98 SE",
-            subtitle: "SVGA 3D Metal (vmdisp9x + DirectX 9), 256 MB RAM, AC97 + RTL8139",
+            subtitle: "SVGA 3D on Metal (DirectX 9), 256 MB RAM, AC97 + Realtek RTL8139",
             osFamily: .windows98,
             defaultDiskGB: 2,
             supportedArchitectures: [.i386],
@@ -318,7 +318,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "win95",
             title: "Windows 95 (RTM / OSR2)",
-            subtitle: "SVGA 3D Metal (vmdisp9x + DirectX 8), Pentium i586, SB16 + PCnet",
+            subtitle: "SVGA 3D on Metal (DirectX 8), Pentium, Sound Blaster 16 + AMD PCnet",
             osFamily: .windows95,
             defaultDiskGB: 2,
             supportedArchitectures: [.i386],
@@ -341,7 +341,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "win311",
             title: "Windows 3.11 (for Workgroups)",
-            subtitle: "Classic i486 / Pentium, 32 MB RAM, Cirrus / VGA, SB16 + PCnet",
+            subtitle: "Classic 486 / Pentium, 32 MB RAM, Cirrus VGA, Sound Blaster 16 + AMD PCnet",
             osFamily: .windows311,
             defaultDiskGB: 1,
             supportedArchitectures: [.i386],
@@ -364,7 +364,7 @@ public struct VMPreset: Identifiable, Sendable {
         VMPreset(
             id: "linux",
             title: "Linux",
-            subtitle: "ARM64 (Native HVF on Apple Silicon) or x86_64 (HVF on Intel), VirtIO",
+            subtitle: "ARM64 on Apple Silicon (native) or x64 on Intel Macs, VirtIO",
             osFamily: .linux,
             defaultDiskGB: 20,
             supportedArchitectures: [.aarch64, .x86_64],
