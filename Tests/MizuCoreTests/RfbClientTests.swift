@@ -42,6 +42,42 @@ final class RfbClientTests: XCTestCase {
         XCTAssertEqual(rel[1], 1)
         XCTAssertEqual(RfbWire.readU16(rel, at: 2), UInt16(0x7FFF - 12))
         XCTAssertEqual(RfbWire.readU16(rel, at: 4), UInt16(0x7FFF + 9))
+
+        let alpha = RfbWire.decodeAlphaCursorBGRA([200, 100, 50, 128, 0, 0, 0, 0], width: 2, height: 1)
+        XCTAssertFalse(alpha.isHidden)
+        XCTAssertEqual(alpha.pixels.count, 8)
+        XCTAssertEqual(alpha.pixels[3], 128)
+
+        let rich = RfbWire.decodeRichCursorBGRA(pixels: [10, 20, 30, 0, 40, 50, 60, 0], mask: [0b1000_0000], width: 2, height: 1)
+        XCTAssertFalse(rich.isHidden)
+        XCTAssertEqual(rich.pixels[3], 255)
+        XCTAssertEqual(rich.pixels[7], 0)
+
+        let visible = CGRect(x: 0, y: 60, width: 1512, height: 882)
+        let original = CGRect(x: 200, y: 180, width: 800, height: 652)
+        let filled = RetinaDisplayMath.heightFillWindowFrame(
+            currentFrame: original,
+            visibleFrame: visible,
+            chromeSize: CGSize(width: 0, height: 52),
+            guestSize: CGSize(width: 1024, height: 768),
+            lockAspectRatio: true,
+            stretchFill: false
+        )
+        XCTAssertEqual(filled.height, 882)
+        XCTAssertEqual(filled.minY, 60)
+        XCTAssertEqual(filled.width, 1107)
+        XCTAssertEqual(
+            RetinaDisplayMath.restoredWindowFrame(
+                savedFrame: original,
+                visibleFrame: visible,
+                chromeSize: CGSize(width: 0, height: 52),
+                guestSize: CGSize(width: 1024, height: 768),
+                lockAspectRatio: true,
+                stretchFill: false,
+                savedAspect: 1024.0 / 768.0
+            ),
+            original
+        )
     }
 
     func testLiveLoopbackRfbHandshakeAndFrame() async throws {
@@ -99,14 +135,17 @@ final class RfbClientTests: XCTestCase {
             serverInit.append(contentsOf: [0, 0, 0, 4, 0x54, 0x65, 0x73, 0x74])
             send(serverInit)
 
-            // Read SetPixelFormat (20), SetEncodings (4 + 7*4 = 32), FBUpdateReq (10)
+            // Read SetPixelFormat (20), SetEncodings (4 + 9*4 = 40), FBUpdateReq (10)
             recvExact(20)
-            recvExact(32)
+            recvExact(40)
             recvExact(10)
 
-            // Send 2 rects: PointerTypeChange (-257, rx=0 -> relative) + 2x2 raw BGRA rect at (0,0)
-            var fbu: [UInt8] = [0, 0, 0, 2] // msg 0, pad, 2 rects
+            // Send 3 rects: PointerTypeChange (-257, rx=0 -> relative), AlphaCursor (-314), and 2x2 raw BGRA rect
+            var fbu: [UInt8] = [0, 0, 0, 3] // msg 0, pad, 3 rects
             fbu.append(contentsOf: [0, 0, 0, 0, 0, 4, 0, 4, 0xFF, 0xFF, 0xFE, 0xFF]) // enc=-257, rx=0
+            fbu.append(contentsOf: [0, 1, 0, 1, 0, 2, 0, 2, 0xFF, 0xFF, 0xFE, 0xC6]) // enc=-314, hot=(1,1), 2x2
+            fbu.append(contentsOf: [0, 0, 0, 0]) // subencoding = RAW (0)
+            for _ in 0..<4 { fbu.append(contentsOf: [0x20, 0x40, 0x80, 0xFF]) }
             fbu.append(contentsOf: [0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0]) // x=0,y=0,w=2,h=2,enc=0
             for _ in 0..<4 { fbu.append(contentsOf: [0xFF, 0x80, 0x10, 0x00]) }
             send(fbu)
@@ -115,10 +154,13 @@ final class RfbClientTests: XCTestCase {
 
         let gotFrame = LockedBox<RfbFramebuffer?>(nil)
         let gotAbsMode = LockedBox<Bool?>(nil)
+        let gotCursor = LockedBox<RfbCursor?>(nil)
         let client = RfbClient(socketPath: sockPath) { event in
             switch event {
             case .frame(let fb):
                 gotFrame.set(fb)
+            case .cursorChanged(let cursor):
+                gotCursor.set(cursor)
             case .pointerModeChanged(let isAbs):
                 gotAbsMode.set(isAbs)
             default:
@@ -135,7 +177,13 @@ final class RfbClientTests: XCTestCase {
         await serverTask.value
 
         let fb = try XCTUnwrap(gotFrame.get())
+        let cursor = try XCTUnwrap(gotCursor.get())
         XCTAssertEqual(gotAbsMode.get(), false)
+        XCTAssertEqual(cursor.width, 2)
+        XCTAssertEqual(cursor.height, 2)
+        XCTAssertEqual(cursor.hotX, 1)
+        XCTAssertEqual(cursor.hotY, 1)
+        XCTAssertFalse(cursor.isHidden)
         XCTAssertEqual(fb.width, 4)
         XCTAssertEqual(fb.height, 4)
         XCTAssertEqual(fb.pixels[0], 0xFF)

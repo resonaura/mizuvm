@@ -14,9 +14,29 @@ public struct RfbFramebuffer: Sendable {
     }
 }
 
+public struct RfbCursor: Sendable {
+    public let width: Int
+    public let height: Int
+    public let hotX: Int
+    public let hotY: Int
+    /// Premultiplied 32-bit BGRA pixels (little-endian `0xAARRGGBB`: `[B, G, R, A]`), empty when hidden.
+    public let pixels: Data
+    public let isHidden: Bool
+
+    public init(width: Int, height: Int, hotX: Int, hotY: Int, pixels: Data, isHidden: Bool) {
+        self.width = width
+        self.height = height
+        self.hotX = hotX
+        self.hotY = hotY
+        self.pixels = pixels
+        self.isHidden = isHidden
+    }
+}
+
 public enum RfbEvent: Sendable {
     case connected(width: Int, height: Int, serverName: String)
     case frame(RfbFramebuffer)
+    case cursorChanged(RfbCursor)
     case resized(width: Int, height: Int)
     case pointerModeChanged(isAbsolute: Bool)
     case serverClipboard(String)
@@ -221,5 +241,70 @@ public enum RfbWire {
                 }
             }
         }
+    }
+
+    /// Converts QEMU `VNC_ENCODING_ALPHA_CURSOR` (`-314`) raw little-endian ARGB pixels `[B, G, R, A]`
+    /// into premultiplied BGRA bytes suitable for `CGImage` (`premultipliedFirst | byteOrder32Little`).
+    public static func decodeAlphaCursorBGRA(_ raw: [UInt8], width: Int, height: Int) -> (pixels: Data, isHidden: Bool) {
+        let pixelCount = max(0, width) * max(0, height)
+        let byteCount = pixelCount * 4
+        guard pixelCount > 0, raw.count >= byteCount else {
+            return (Data(), true)
+        }
+        var out = [UInt8](repeating: 0, count: byteCount)
+        var hasVisiblePixel = false
+        for i in stride(from: 0, to: byteCount, by: 4) {
+            let a = Int(raw[i + 3])
+            if a == 255 {
+                out[i] = raw[i]
+                out[i + 1] = raw[i + 1]
+                out[i + 2] = raw[i + 2]
+                out[i + 3] = 255
+                hasVisiblePixel = true
+            } else if a > 0 {
+                out[i] = UInt8((Int(raw[i]) * a + 127) / 255)
+                out[i + 1] = UInt8((Int(raw[i + 1]) * a + 127) / 255)
+                out[i + 2] = UInt8((Int(raw[i + 2]) * a + 127) / 255)
+                out[i + 3] = UInt8(a)
+                hasVisiblePixel = true
+            }
+        }
+        return (Data(out), !hasVisiblePixel)
+    }
+
+    /// Converts RFB `RichCursor` (`-239`) BGRA pixels + 1-bit MSB-first row bitmask
+    /// into premultiplied BGRA bytes.
+    public static func decodeRichCursorBGRA(
+        pixels: [UInt8],
+        mask: [UInt8],
+        width: Int,
+        height: Int
+    ) -> (pixels: Data, isHidden: Bool) {
+        let w = max(0, width)
+        let h = max(0, height)
+        let byteCount = w * h * 4
+        let maskStride = (w + 7) / 8
+        guard w > 0, h > 0, pixels.count >= byteCount, mask.count >= maskStride * h else {
+            return (Data(), true)
+        }
+        var out = [UInt8](repeating: 0, count: byteCount)
+        var hasVisiblePixel = false
+        for y in 0..<h {
+            let maskRow = y * maskStride
+            let pxRow = y * w * 4
+            for x in 0..<w {
+                let mByte = mask[maskRow + (x >> 3)]
+                let visible = ((mByte >> (7 - (x & 7))) & 1) != 0
+                if visible {
+                    let idx = pxRow + x * 4
+                    out[idx] = pixels[idx]
+                    out[idx + 1] = pixels[idx + 1]
+                    out[idx + 2] = pixels[idx + 2]
+                    out[idx + 3] = 255
+                    hasVisiblePixel = true
+                }
+            }
+        }
+        return (Data(out), !hasVisiblePixel)
     }
 }

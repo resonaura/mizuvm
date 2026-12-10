@@ -406,5 +406,30 @@ struct MizuSelfTestRunner {
         let ptsStd = RetinaDisplayMath.nativePointSize(guestWidth: 1024, guestHeight: 768, retinaMode: false, backingScale: 2.0)
         try assertEq(Int(ptsStd.width), 1024)
         try assertEq(Int(ptsStd.height), 768)
+
+        let visible = CGRect(x: 0, y: 60, width: 1512, height: 882)
+        let original = CGRect(x: 200, y: 180, width: 800, height: 652)
+        let filled = RetinaDisplayMath.heightFillWindowFrame(
+            currentFrame: original,
+            visibleFrame: visible,
+            chromeSize: CGSize(width: 0, height: 52),
+            guestSize: CGSize(width: 1024, height: 768),
+            lockAspectRatio: true,
+            stretchFill: false
+        )
+        try assertEq(Int(filled.height), 882)
+        try assertEq(Int(filled.minY), 60)
+        try assertEq(Int(filled.width), 1107)
+
+        let restored = RetinaDisplayMath.restoredWindowFrame(
+            savedFrame: original,
+            visibleFrame: visible,
+            chromeSize: CGSize(width: 0, height: 52),
+            guestSize: CGSize(width: 1024, height: 768),
+            lockAspectRatio: true,
+            stretchFill: false,
+            savedAspect: 1024.0 / 768.0
+        )
+        try assertEq(restored, original)
     }
 }

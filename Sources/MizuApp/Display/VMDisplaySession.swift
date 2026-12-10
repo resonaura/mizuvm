@@ -29,12 +29,24 @@ final class VMDisplaySession: ObservableObject {
     @Published var retinaMode: Bool
     var backingScaleFactor: CGFloat = 1.0
 
+    struct GuestCursor {
+        let image: CGImage?
+        let width: Int
+        let height: Int
+        let hotX: Int
+        let hotY: Int
+        let isHidden: Bool
+    }
+
     /// Direct low-latency hook for `VMCanvasNSView` to paint straight onto its CALayer
     /// without forcing SwiftUI view hierarchy diffs at 60 FPS.
     var onFrameImage: ((CGImage) -> Void)?
+    /// Direct low-latency hook for hardware guest cursor shape changes (`-314` AlphaCursor / `-239` RichCursor).
+    var onCursorChanged: ((GuestCursor) -> Void)?
     /// Callback invoked whenever the user asks the window to snap cleanly to the guest aspect ratio.
     var onFitWindowRequested: ((Bool) -> Void)?
     private(set) var latestImage: CGImage?
+    private(set) var latestGuestCursor: GuestCursor?
 
     private var client: RfbClient?
     private var resizeDebounceTask: Task<Void, Never>?
@@ -207,6 +219,22 @@ final class VMDisplaySession: ObservableObject {
                 self?.drainPendingFrame()
             }
 
+        case .cursorChanged(let cursor):
+            let cgImg = cursor.isHidden ? nil : Self.makeCursorCGImage(from: cursor)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let gc = GuestCursor(
+                    image: cgImg,
+                    width: cursor.width,
+                    height: cursor.height,
+                    hotX: cursor.hotX,
+                    hotY: cursor.hotY,
+                    isHidden: cursor.isHidden
+                )
+                self.latestGuestCursor = gc
+                self.onCursorChanged?(gc)
+            }
+
         case .serverClipboard(let text):
             Task { @MainActor in
                 NSPasteboard.general.clearContents()
@@ -269,6 +297,32 @@ final class VMDisplaySession: ObservableObject {
             bitsPerComponent: 8,
             bitsPerPixel: 32,
             bytesPerRow: fb.bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+    }
+
+    private nonisolated static func makeCursorCGImage(from cursor: RfbCursor) -> CGImage? {
+        guard cursor.width > 0,
+              cursor.height > 0,
+              cursor.pixels.count >= cursor.width * cursor.height * 4 else {
+            return nil
+        }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo(
+            rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        )
+        guard let provider = CGDataProvider(data: cursor.pixels as CFData) else { return nil }
+        return CGImage(
+            width: cursor.width,
+            height: cursor.height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: cursor.width * 4,
             space: colorSpace,
             bitmapInfo: bitmapInfo,
             provider: provider,

@@ -27,8 +27,12 @@ final class VMCanvasNSView: NSView {
     var session: VMDisplaySession?
     var usesAbsoluteMouse: Bool
     private let displayLayer = CALayer()
+    private let cursorLayer = CALayer()
     private var trackingArea: NSTrackingArea?
     private var aspectController: DisplayWindowAspectController?
+    private var guestCursor: VMDisplaySession.GuestCursor?
+    private var activeNSCursor: NSCursor?
+    private var lastAppliedCursorImage: CGImage?
 
     var renderedGuestWidth: Int = 1024
     var renderedGuestHeight: Int = 768
@@ -67,6 +71,11 @@ final class VMCanvasNSView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: activeNSCursor ?? .arrow)
+    }
 
     var effectiveAbsolutePointer: Bool {
         session?.isAbsolutePointer ?? usesAbsoluteMouse
@@ -83,6 +92,17 @@ final class VMCanvasNSView: NSView {
             "frame": NSNull(),
         ]
         layer?.addSublayer(displayLayer)
+        cursorLayer.zPosition = 10
+        cursorLayer.contentsGravity = .resize
+        cursorLayer.isHidden = true
+        cursorLayer.actions = [
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "contents": NSNull(),
+            "frame": NSNull(),
+            "hidden": NSNull(),
+        ]
+        layer?.addSublayer(cursorLayer)
     }
 
     func update(session newSession: VMDisplaySession, usesAbsoluteMouse: Bool) {
@@ -121,6 +141,7 @@ final class VMCanvasNSView: NSView {
 
     func detachSession() {
         session?.onFrameImage = nil
+        session?.onCursorChanged = nil
         session?.onFitWindowRequested = nil
         aspectController?.detach()
         aspectController = nil
@@ -136,12 +157,16 @@ final class VMCanvasNSView: NSView {
 
     private func bindSession(_ newSession: VMDisplaySession) {
         session?.onFrameImage = nil
+        session?.onCursorChanged = nil
         session?.onFitWindowRequested = nil
         session = newSession
         renderedGuestWidth = max(1, newSession.guestWidth)
         renderedGuestHeight = max(1, newSession.guestHeight)
         newSession.onFrameImage = { [weak self] image in
             self?.presentFrame(image)
+        }
+        newSession.onCursorChanged = { [weak self] cursor in
+            self?.applyGuestCursor(cursor)
         }
         newSession.onFitWindowRequested = { [weak self] native1x in
             guard let self else { return }
@@ -154,6 +179,9 @@ final class VMCanvasNSView: NSView {
         }
         if let existing = newSession.latestImage {
             presentFrame(existing)
+        }
+        if let existingCursor = newSession.latestGuestCursor {
+            applyGuestCursor(existingCursor)
         }
     }
 
@@ -333,6 +361,54 @@ final class VMCanvasNSView: NSView {
         let isInteger = abs(physScaleX - round(physScaleX)) < 0.02 && abs(physScaleY - round(physScaleY)) < 0.02
         displayLayer.magnificationFilter = isInteger ? .nearest : .linear
         displayLayer.minificationFilter = .trilinear
+        layoutCursorLayer()
+    }
+
+    func applyGuestCursor(_ cursor: VMDisplaySession.GuestCursor) {
+        guestCursor = cursor
+        if !cursor.isHidden, let img = cursor.image, cursor.width > 0, cursor.height > 0 {
+            let nsImg = NSImage(cgImage: img, size: NSSize(width: cursor.width, height: cursor.height))
+            activeNSCursor = NSCursor(image: nsImg, hotSpot: NSPoint(x: cursor.hotX, y: cursor.hotY))
+        } else {
+            activeNSCursor = nil
+        }
+        window?.invalidateCursorRects(for: self)
+        layoutCursorLayer()
+    }
+
+    func layoutCursorLayer() {
+        guard mouseCaptured,
+              effectiveAbsolutePointer,
+              let cursor = guestCursor,
+              !cursor.isHidden,
+              let img = cursor.image,
+              cursor.width > 0,
+              cursor.height > 0,
+              displayRect.width > 0,
+              displayRect.height > 0 else {
+            cursorLayer.isHidden = true
+            return
+        }
+        let scaleX = displayRect.width / CGFloat(max(1, renderedGuestWidth))
+        let scaleY = displayRect.height / CGFloat(max(1, renderedGuestHeight))
+        let px = displayRect.minX + (CGFloat(lastAbsoluteX) / CGFloat(max(1, renderedGuestWidth - 1))) * displayRect.width
+        let py = displayRect.minY + (CGFloat(lastAbsoluteY) / CGFloat(max(1, renderedGuestHeight - 1))) * displayRect.height
+        let frame = CGRect(
+            x: px - CGFloat(cursor.hotX) * scaleX,
+            y: py - CGFloat(cursor.hotY) * scaleY,
+            width: max(1, CGFloat(cursor.width) * scaleX),
+            height: max(1, CGFloat(cursor.height) * scaleY)
+        )
+        let backing = max(1.0, window?.backingScaleFactor ?? session?.backingScaleFactor ?? 1.0)
+        cursorLayer.contentsScale = backing
+        cursorLayer.magnificationFilter = displayLayer.magnificationFilter
+        cursorLayer.minificationFilter = .trilinear
+        if lastAppliedCursorImage !== img {
+            lastAppliedCursorImage = img
+            cursorLayer.contents = img
+        }
+        cursorLayer.frame = frame
+        cursorLayer.isHidden = false
     }
 
     // MARK: - Input Overrides (helpers live in VMCanvasNSView+Input.swift)

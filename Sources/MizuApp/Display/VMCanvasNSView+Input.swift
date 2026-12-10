@@ -20,12 +20,22 @@ extension VMCanvasNSView {
                 NSCursor.hide()
                 cursorIsHidden = true
             }
+            layoutCursorLayer()
         } else {
+            if buttonMask != 0, let session, session.isConnected {
+                buttonMask = 0
+                if effectiveAbsolutePointer {
+                    session.sendPointer(x: Int(round(lastAbsoluteX)), y: Int(round(lastAbsoluteY)), buttonMask: 0)
+                } else {
+                    session.sendRelativePointer(dx: 0, dy: 0, buttonMask: 0)
+                }
+            }
             CGAssociateMouseAndMouseCursorPosition(1)
             if cursorIsHidden {
                 NSCursor.unhide()
                 cursorIsHidden = false
             }
+            layoutCursorLayer()
         }
     }
 
@@ -75,6 +85,7 @@ extension VMCanvasNSView {
                 lastAbsoluteX = max(0, min(gw - 1, lastAbsoluteX + Double(event.deltaX) * scaleX))
                 lastAbsoluteY = max(0, min(gh - 1, lastAbsoluteY + Double(event.deltaY) * scaleY))
                 session.sendPointer(x: Int(round(lastAbsoluteX)), y: Int(round(lastAbsoluteY)), buttonMask: buttonMask)
+                layoutCursorLayer()
             } else if let (gx, gy) = absoluteGuestPoint(from: event, requireInsideRect: !isDrag) {
                 session.sendPointer(x: gx, y: gy, buttonMask: buttonMask)
             }
@@ -111,7 +122,12 @@ extension VMCanvasNSView {
 
     func handleButtonDown(_ bit: UInt8, event: NSEvent) {
         window?.makeFirstResponder(self)
-        if !effectiveAbsolutePointer && !mouseCaptured {
+        if !mouseCaptured {
+            guard let session, session.isConnected else { return }
+            if effectiveAbsolutePointer,
+               let (gx, gy) = absoluteGuestPoint(from: event, requireInsideRect: false) {
+                session.sendPointer(x: gx, y: gy, buttonMask: 0)
+            }
             setMouseCapture(true)
             return
         }
@@ -120,7 +136,11 @@ extension VMCanvasNSView {
     }
 
     func handleButtonUp(_ bit: UInt8, event: NSEvent) {
-        guard effectiveAbsolutePointer || mouseCaptured else { return }
+        guard (buttonMask & bit) != 0 else { return }
+        guard effectiveAbsolutePointer || mouseCaptured else {
+            buttonMask &= ~bit
+            return
+        }
         buttonMask &= ~bit
         sendPointerButtons(event)
     }

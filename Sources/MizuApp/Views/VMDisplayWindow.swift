@@ -277,10 +277,8 @@ private struct VMDisplayToolbarStatus: View {
         }
         if session.isMouseCaptured {
             text += " · Press ⌃⌥ to release mouse"
-        } else if !session.isAbsolutePointer {
-            text += " · Click or press ⌃⌥ to capture mouse"
         } else {
-            text += " · Press ⌃⌥ to capture"
+            text += " · Click or press ⌃⌥ to capture mouse"
         }
         return text
     }

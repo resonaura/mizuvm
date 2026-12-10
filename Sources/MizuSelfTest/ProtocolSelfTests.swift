@@ -99,6 +99,14 @@ extension MizuSelfTestRunner {
         try assertEq(rel[1], 1)
         try assertEq(RfbWire.readU16(rel, at: 2), UInt16(0x7FFF - 12))
         try assertEq(RfbWire.readU16(rel, at: 4), UInt16(0x7FFF + 9))
+        let alpha = RfbWire.decodeAlphaCursorBGRA([200, 100, 50, 128, 0, 0, 0, 0], width: 2, height: 1)
+        try assertTrue(!alpha.isHidden, "alpha cursor should be visible")
+        try assertEq(alpha.pixels.count, 8)
+        try assertEq(alpha.pixels[3], 128)
+        let rich = RfbWire.decodeRichCursorBGRA(pixels: [10, 20, 30, 0, 40, 50, 60, 0], mask: [0b1000_0000], width: 2, height: 1)
+        try assertTrue(!rich.isHidden, "rich cursor should be visible")
+        try assertEq(rich.pixels[3], 255)
+        try assertEq(rich.pixels[7], 0)
     }
 
     static func testLiveRfbLoopback() async throws {
@@ -133,10 +141,13 @@ extension MizuSelfTestRunner {
             serverInit.append(contentsOf: [0, 0, 0, 4, 0x54, 0x65, 0x73, 0x74])
             send(serverInit)
             recvExact(20)
-            recvExact(32)
+            recvExact(40)
             recvExact(10)
-            var fbu: [UInt8] = [0, 0, 0, 2]
+            var fbu: [UInt8] = [0, 0, 0, 3]
             fbu.append(contentsOf: [0, 0, 0, 0, 0, 4, 0, 4, 0xFF, 0xFF, 0xFE, 0xFF]) // enc=-257, rx=0
+            fbu.append(contentsOf: [0, 1, 0, 1, 0, 2, 0, 2, 0xFF, 0xFF, 0xFE, 0xC6]) // enc=-314, hot=(1,1), 2x2
+            fbu.append(contentsOf: [0, 0, 0, 0]) // subencoding = RAW
+            for _ in 0..<4 { fbu.append(contentsOf: [0x20, 0x40, 0x80, 0xFF]) }
             fbu.append(contentsOf: [0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0])
             for _ in 0..<4 { fbu.append(contentsOf: [0xFF, 0x80, 0x10, 0x00]) }
             send(fbu)
@@ -146,15 +157,18 @@ extension MizuSelfTestRunner {
         final class FrameBox: @unchecked Sendable {
             private let lock = NSLock()
             var fb: RfbFramebuffer?
+            var cursor: RfbCursor?
             var absMode: Bool?
             func set(_ v: RfbFramebuffer) { lock.lock(); fb = v; lock.unlock() }
+            func setCursor(_ c: RfbCursor) { lock.lock(); cursor = c; lock.unlock() }
             func setMode(_ a: Bool) { lock.lock(); absMode = a; lock.unlock() }
-            func get() -> (RfbFramebuffer?, Bool?) { lock.lock(); defer { lock.unlock() }; return (fb, absMode) }
+            func get() -> (RfbFramebuffer?, RfbCursor?, Bool?) { lock.lock(); defer { lock.unlock() }; return (fb, cursor, absMode) }
         }
         let box = FrameBox()
         let client = RfbClient(socketPath: sockPath) { event in
             switch event {
             case .frame(let fb): box.set(fb)
+            case .cursorChanged(let c): box.setCursor(c)
             case .pointerModeChanged(let isAbs): box.setMode(isAbs)
             default: break
             }
@@ -166,9 +180,13 @@ extension MizuSelfTestRunner {
         }
         client.stop()
         await serverTask.value
-        let (maybeFb, absMode) = box.get()
+        let (maybeFb, maybeCursor, absMode) = box.get()
         guard let fb = maybeFb else { throw AssertionFailure(description: "No RFB frame received") }
+        guard let cursor = maybeCursor else { throw AssertionFailure(description: "No RFB AlphaCursor received") }
         try assertEq(absMode, false)
+        try assertEq(cursor.width, 2)
+        try assertEq(cursor.hotX, 1)
+        try assertTrue(!cursor.isHidden, "AlphaCursor should be visible")
         try assertEq(fb.width, 4)
         try assertEq(fb.height, 4)
         try assertEq(fb.pixels[0], 0xFF)
