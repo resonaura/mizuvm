@@ -198,75 +198,66 @@ struct VMDetailView: View {
                         }
                     }
 
-                    Spacer()
+                    Spacer(minLength: 12)
 
-                    if isRunning {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(MizuTheme.statusColor(for: state.status))
-                                .frame(width: 8, height: 8)
-                            Text(state.status.label)
-                                .font(.caption.weight(.semibold))
+                    MizuGlassContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            if isRunning {
+                                if vm.displayMode == .nativeWindow {
+                                    dockIconButton("macwindow", help: "Open Display Window") {
+                                        model.openDisplayWindow(vm.id)
+                                    }
+                                }
+                                dockIconButton("camera.fill", help: "Screenshot") {
+                                    model.captureScreenshot(vm.id)
+                                }
+                                dockIconButton("keyboard", help: "Ctrl+Alt+Del") {
+                                    model.sendCtrlAltDel(vm.id)
+                                }
+                                dockIconButton("arrow.counterclockwise", help: "Reset") {
+                                    model.resetVM(vm.id)
+                                }
+                                dockIconButton("stop.fill", help: "Force Stop", tint: MizuTheme.danger.opacity(0.45)) {
+                                    model.forceStopVM(vm.id)
+                                }
+                            }
+
+                            Button {
+                                if isRunning {
+                                    model.gracefulShutdownVM(vm.id)
+                                } else {
+                                    model.startVM(vm.id)
+                                }
+                            } label: {
+                                HStack(spacing: 7) {
+                                    if isRunning {
+                                        Circle()
+                                            .fill(MizuTheme.statusColor(for: state.status))
+                                            .frame(width: 7, height: 7)
+                                    } else {
+                                        Image(systemName: "play.fill")
+                                            .font(.system(size: 12, weight: .bold))
+                                    }
+                                    Text(isRunning ? "Shut Down" : "Start")
+                                        .font(.callout.weight(.semibold))
+                                }
                                 .foregroundStyle(.white)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .mizuGlassCapsule(
+                                    .regular,
+                                    tint: isRunning ? MizuTheme.danger.opacity(0.55) : nil,
+                                    interactive: true
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .mizuGlassCapsule(.clear)
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 18)
+                .padding(.top, 16)
 
                 Spacer()
-
-                MizuGlassContainer(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Button {
-                            if isRunning {
-                                model.gracefulShutdownVM(vm.id)
-                            } else {
-                                model.startVM(vm.id)
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: isRunning ? "power" : "play.fill")
-                                    .font(.system(size: 14, weight: .bold))
-                                Text(isRunning ? "Shut Down" : "Start")
-                                    .font(.callout.weight(.semibold))
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 10)
-                            .mizuGlassCapsule(
-                                .regular,
-                                tint: isRunning ? MizuTheme.danger.opacity(0.55) : nil,
-                                interactive: true
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        if isRunning {
-                            if vm.displayMode == .nativeWindow {
-                                dockIconButton("macwindow", help: "Open Display Window") {
-                                    model.openDisplayWindow(vm.id)
-                                }
-                            }
-                            dockIconButton("stop.fill", help: "Force Stop", tint: MizuTheme.danger.opacity(0.45)) {
-                                model.forceStopVM(vm.id)
-                            }
-                            dockIconButton("arrow.counterclockwise", help: "Reset") {
-                                model.resetVM(vm.id)
-                            }
-                            dockIconButton("keyboard", help: "Ctrl+Alt+Del") {
-                                model.sendCtrlAltDel(vm.id)
-                            }
-                            dockIconButton("camera.fill", help: "Screenshot") {
-                                model.captureScreenshot(vm.id)
-                            }
-                        }
-                    }
-                }
-                .padding(.bottom, 18)
             }
         }
         .frame(height: 290)
@@ -281,9 +272,9 @@ struct VMDetailView: View {
     private func dockIconButton(_ symbol: String, help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
+                .frame(width: 34, height: 34)
                 .mizuGlassCircle(.regular, tint: tint, interactive: true)
         }
         .buttonStyle(.plain)
