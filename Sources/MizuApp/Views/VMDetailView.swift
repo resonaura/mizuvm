@@ -37,13 +37,14 @@ struct VMDetailView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("", selection: $selectedTab.value) {
+                Picker("View", selection: $selectedTab.value) {
                     ForEach(DetailTab.allCases) { tab in
                         Text(tab.rawValue).tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 210)
+                .labelsHidden()
+                .fixedSize()
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
