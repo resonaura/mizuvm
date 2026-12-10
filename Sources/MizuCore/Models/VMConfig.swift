@@ -374,7 +374,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         backend: VMBackend = .standard,
         architecture: VMArchitecture = .x86_64,
         machine: VMMachine = .pc,
-        cpuModel: String = "Skylake-Client",
+        cpuModel: String = "Nehalem",
         cpuCores: Int = 2,
         forceMulticore: Bool = true,
         useHypervisor: Bool = false,

@@ -248,7 +248,7 @@ public struct QemuArgBuilder: Sendable {
             // Single-core guests avoid MTTCG atomic memory-barrier overhead
             parts.append("thread=single")
         }
-        let tb = config.jitCacheMB > 0 ? config.jitCacheMB : min(512, max(256, config.memoryMB / 2))
+        let tb = config.jitCacheMB > 0 ? config.jitCacheMB : min(1024, max(256, config.memoryMB / 2))
         parts.append("tb-size=\(tb)")
         return ["-accel", parts.joined(separator: ",")]
     }
@@ -297,6 +297,10 @@ public struct QemuArgBuilder: Sendable {
             }
         }
 
+        // Q35 already provides a built-in ICH9 AHCI controller on buses ide.0..ide.5; adding a
+        // second PCI AHCI controller triggers redundant Windows bus enumeration/timeouts.
+        let useBuiltInQ35AHCI = (config.machine == .q35)
+
         // Primary disk (writeback + threaded AIO for 3-5x faster guest disk I/O)
         if !config.diskPath.isEmpty {
             let fmt = config.diskPath.lowercased().hasSuffix(".raw") || config.diskPath.lowercased().hasSuffix(".img") ? "raw" : "qcow2"
@@ -304,11 +308,13 @@ public struct QemuArgBuilder: Sendable {
             case .ide:
                 out.append(contentsOf: ["-drive", "file=\(config.diskPath),format=\(fmt),if=ide,index=0,cache=writeback,aio=threads"])
             case .ahci:
-                ensureAHCI()
-                out.append(contentsOf: [
-                    "-drive", "file=\(config.diskPath),format=\(fmt),if=none,id=hd0,cache=writeback,aio=threads,discard=unmap",
-                    "-device", "ide-hd,drive=hd0,bus=ahci0.0,bootindex=0",
-                ])
+                out.append(contentsOf: ["-drive", "file=\(config.diskPath),format=\(fmt),if=none,id=hd0,cache=writeback,aio=threads,discard=unmap"])
+                if useBuiltInQ35AHCI {
+                    out.append(contentsOf: ["-device", "ide-hd,drive=hd0,bus=ide.0,bootindex=0"])
+                } else {
+                    ensureAHCI()
+                    out.append(contentsOf: ["-device", "ide-hd,drive=hd0,bus=ahci0.0,bootindex=0"])
+                }
             case .virtio:
                 out.append(contentsOf: [
                     "-drive", "file=\(config.diskPath),format=\(fmt),if=none,id=hd0,cache=writeback,aio=threads,discard=unmap",
@@ -320,6 +326,7 @@ public struct QemuArgBuilder: Sendable {
         // Extra disks
         var ideIndex = 1
         var ahciPort = 1
+        var q35SataPort = 2 // ide.0 = primary disk, ide.1 = cd0
         for (idx, drive) in config.extraDrives.enumerated() where !drive.path.isEmpty {
             let id = "extra\(idx)"
             let fmt = drive.path.lowercased().hasSuffix(".raw") || drive.path.lowercased().hasSuffix(".img") ? "raw" : "qcow2"
@@ -330,12 +337,15 @@ public struct QemuArgBuilder: Sendable {
                 out.append(contentsOf: ["-drive", "file=\(drive.path),format=\(fmt),if=ide,index=\(ideIndex)\(ro)"])
                 ideIndex += 1
             case .ahci:
-                ensureAHCI()
-                out.append(contentsOf: [
-                    "-drive", "file=\(drive.path),format=\(fmt),if=none,id=\(id)\(ro)",
-                    "-device", "ide-hd,drive=\(id),bus=ahci0.\(ahciPort)",
-                ])
-                ahciPort += 1
+                out.append(contentsOf: ["-drive", "file=\(drive.path),format=\(fmt),if=none,id=\(id)\(ro)"])
+                if useBuiltInQ35AHCI {
+                    out.append(contentsOf: ["-device", "ide-hd,drive=\(id),bus=ide.\(q35SataPort)"])
+                    q35SataPort += 1
+                } else {
+                    ensureAHCI()
+                    out.append(contentsOf: ["-device", "ide-hd,drive=\(id),bus=ahci0.\(ahciPort)"])
+                    ahciPort += 1
+                }
             case .virtio:
                 out.append(contentsOf: [
                     "-drive", "file=\(drive.path),format=\(fmt),if=none,id=\(id)\(ro)",
@@ -346,15 +356,19 @@ public struct QemuArgBuilder: Sendable {
 
         // Always attach one hot-swappable CD-ROM drive (id=cd0, device id=cdrom)
         if let iso = config.cdromISOPath, !iso.isEmpty {
-            out.append(contentsOf: ["-drive", "if=none,id=cd0,media=cdrom,readonly=on,file=\(iso)"])
+            out.append(contentsOf: ["-drive", "if=none,id=cd0,media=cdrom,readonly=on,aio=threads,file=\(iso)"])
         } else {
             out.append(contentsOf: ["-drive", "if=none,id=cd0,media=cdrom,readonly=on"])
         }
         if config.architecture == .aarch64 {
             out.append(contentsOf: ["-device", "virtio-scsi-pci,id=scsi0", "-device", "scsi-cd,drive=cd0,id=cdrom,bus=scsi0.0"])
         } else if config.diskBus == .ahci {
-            ensureAHCI()
-            out.append(contentsOf: ["-device", "ide-cd,drive=cd0,id=cdrom,bus=ahci0.\(ahciPort)"])
+            if useBuiltInQ35AHCI {
+                out.append(contentsOf: ["-device", "ide-cd,drive=cd0,id=cdrom,bus=ide.1"])
+            } else {
+                ensureAHCI()
+                out.append(contentsOf: ["-device", "ide-cd,drive=cd0,id=cdrom,bus=ahci0.\(ahciPort)"])
+            }
         } else {
             out.append(contentsOf: ["-device", "ide-cd,drive=cd0,id=cdrom,bus=ide.1,unit=0"])
         }

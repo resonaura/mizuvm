@@ -23,7 +23,7 @@ final class QemuArgBuilderTests: XCTestCase {
         XCTAssertTrue(spec.arguments.contains("sb16,audiodev=snd0"))
         XCTAssertTrue(spec.arguments.contains("coreaudio,id=snd0,in.voices=0,out.buffer-length=46440,out.buffer-count=8,timer-period=5000"))
         XCTAssertTrue(spec.arguments.contains { $0.contains("pcnet,netdev=net0") })
-        XCTAssertTrue(spec.arguments.contains("if=none,id=cd0,media=cdrom,readonly=on,file=/tmp/drv.iso"))
+        XCTAssertTrue(spec.arguments.contains("if=none,id=cd0,media=cdrom,readonly=on,aio=threads,file=/tmp/drv.iso"))
         XCTAssertTrue(spec.arguments.contains("unix:/tmp/test-w95.sock,server=on,wait=off"))
     }
 
@@ -100,6 +100,20 @@ final class QemuArgBuilderTests: XCTestCase {
         XCTAssertEqual(spec.environment["SDL_RENDER_DRIVER"], "opengl")
         XCTAssertEqual(spec.environment["DXVK_MVK_COMPLETION_FENCE"], "1")
         XCTAssertEqual(spec.environment["VMVGA_ARTIFACT_FULL_REPLAY"], "1")
+
+        var q35Config = config
+        q35Config.machine = .q35
+        let q35Spec = try builder.build(
+            config: q35Config,
+            qmpSocketPath: "/tmp/test-q35.sock",
+            logsDir: "/tmp/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false,
+            customAeroRoot: fakeRoot
+        )
+        XCTAssertFalse(q35Spec.arguments.contains("ahci,id=ahci0"))
+        XCTAssertTrue(q35Spec.arguments.contains("ide-hd,drive=hd0,bus=ide.0,bootindex=0"))
+        XCTAssertTrue(q35Spec.arguments.contains("ide-cd,drive=cd0,id=cdrom,bus=ide.1"))
     }
 
     func testShellArgSplitter() {

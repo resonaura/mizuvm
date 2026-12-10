@@ -204,7 +204,7 @@ struct VMSettingsSheet: View {
                                 get: { Double(draftBox.value.jitCacheMB) },
                                 set: { draftBox.value.jitCacheMB = Int($0) }
                             ),
-                            in: 64...1024,
+                            in: 64...2048,
                             step: 64
                         )
                         .labelsHidden()

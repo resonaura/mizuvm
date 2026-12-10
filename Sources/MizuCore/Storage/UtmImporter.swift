@@ -72,7 +72,7 @@ public struct UtmImporter: Sendable {
             if rawCpu == "default" {
                 switch arch {
                 case .i386: return "pentium"
-                case .x86_64: return (osFamily == .windowsVista || osFamily == .windows7) ? "Skylake-Client" : "qemu64"
+                case .x86_64: return (osFamily == .windowsVista || osFamily == .windows7) ? "Nehalem" : "qemu64"
                 case .aarch64: return "host"
                 }
             }

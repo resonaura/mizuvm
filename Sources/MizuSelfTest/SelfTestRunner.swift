@@ -78,7 +78,7 @@ struct MizuSelfTestRunner {
             spec.arguments.contains("coreaudio,id=snd0,in.voices=0,out.buffer-length=46440,out.buffer-count=8,timer-period=5000"),
             "expected Bluetooth/TCG-tuned CoreAudio audiodev"
         )
-        try assertTrue(spec.arguments.contains("if=none,id=cd0,media=cdrom,readonly=on,file=/tmp/drv.iso"), "expected CD ISO")
+        try assertTrue(spec.arguments.contains("if=none,id=cd0,media=cdrom,readonly=on,aio=threads,file=/tmp/drv.iso"), "expected CD ISO")
 
         // Verify Win95 Hardware 3D (Aero Metal VMVGA + vmdisp9x) mode
         let fm = FileManager.default
@@ -205,6 +205,21 @@ struct MizuSelfTestRunner {
         try assertEq(spec.environment["VMVGA_LIBDIR"], libDir)
         try assertEq(spec.environment["SDL_RENDER_DRIVER"], "opengl")
         try assertEq(spec.environment["DXVK_MVK_COMPLETION_FENCE"], "1")
+
+        // Q35 already embeds ICH9 AHCI on ide.0..ide.5; verify no redundant ahci0 controller is created
+        var q35Config = config
+        q35Config.machine = .q35
+        let q35Spec = try QemuArgBuilder().build(
+            config: q35Config,
+            qmpSocketPath: "/tmp/test-q35.sock",
+            logsDir: "/tmp/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false,
+            customAeroRoot: fakeRoot
+        )
+        try assertTrue(!q35Spec.arguments.contains("ahci,id=ahci0"), "Q35 must reuse built-in AHCI instead of adding ahci0")
+        try assertTrue(q35Spec.arguments.contains("ide-hd,drive=hd0,bus=ide.0,bootindex=0"), "expected Q35 ide.0 boot disk")
+        try assertTrue(q35Spec.arguments.contains("ide-cd,drive=cd0,id=cdrom,bus=ide.1"), "expected Q35 ide.1 CD-ROM")
     }
 
     static func testShellArgSplitter() throws {
