@@ -18,6 +18,9 @@ struct SidebarView: View {
                         vmContextMenu(vm)
                     }
             }
+            .onMove { offsets, destination in
+                model.moveVMs(from: offsets, to: destination)
+            }
         }
         .listStyle(.sidebar)
         .toolbar {
@@ -58,7 +61,7 @@ struct SidebarView: View {
             }
         }
         .confirmationDialog(
-            "Remove \(confirmDeleteVM.value?.name ?? "VM") from mizuVM?",
+            "Delete \(confirmDeleteVM.value?.name ?? "VM")?",
             isPresented: Binding(
                 get: { confirmDeleteVM.value != nil },
                 set: { if !$0 { confirmDeleteVM.value = nil } }
@@ -71,7 +74,7 @@ struct SidebarView: View {
                     confirmDeleteVM.value = nil
                 }
                 if target.diskPath.hasPrefix(model.store.disksDir) {
-                    Button("Remove & Delete Managed Disk", role: .destructive) {
+                    Button("Delete VM & Managed Disk", role: .destructive) {
                         model.removeVM(target.id, deleteDisk: true)
                         confirmDeleteVM.value = nil
                     }
@@ -85,14 +88,13 @@ struct SidebarView: View {
 
     private func vmRow(_ vm: VMConfig) -> some View {
         let state = model.runtimeState(for: vm.id)
-        let accent = MizuTheme.accentColor(for: vm.osFamily, backend: vm.backend)
+        let isRenaming = model.renamingVMId == vm.id
 
         return HStack(spacing: 10) {
             ZStack(alignment: .bottomTrailing) {
                 OSIconView(
                     iconName: vm.effectiveIconName,
                     fallbackSymbol: vm.osFamily.sfSymbol,
-                    accent: accent,
                     size: 32,
                     showGlassBackdrop: false
                 )
@@ -106,13 +108,27 @@ struct SidebarView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(vm.name)
-                    .font(.body.weight(.medium))
-                    .lineLimit(1)
+                if isRenaming {
+                    InlineRenameField(
+                        initialText: vm.name,
+                        onCommit: { newName in
+                            model.commitRename(vm.id, newName: newName)
+                        },
+                        onCancel: {
+                            model.cancelRenaming()
+                        }
+                    )
+                    .frame(height: 22)
+                } else {
+                    Text(vm.name)
+                        .font(.body.weight(.medium))
+                        .lineLimit(1)
+                }
+
                 if vm.utmSuspendedWarning {
                     Text("Suspended in UTM")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(MizuTheme.warning)
                 } else {
                     Text("\(vm.architecture.rawValue) • \(MizuTheme.formatMB(vm.memoryMB))")
                         .font(.caption)
@@ -122,7 +138,7 @@ struct SidebarView: View {
 
             Spacer(minLength: 4)
 
-            if hoveredId.value == vm.id || state.status == .running {
+            if !isRenaming && (hoveredId.value == vm.id || state.status == .running) {
                 Button {
                     if state.status == .running {
                         model.gracefulShutdownVM(vm.id)
@@ -132,7 +148,7 @@ struct SidebarView: View {
                 } label: {
                     Image(systemName: state.status == .running ? "stop.fill" : "play.fill")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(state.status == .running ? .red : MizuTheme.waterAccent)
+                        .foregroundStyle(state.status == .running ? MizuTheme.danger : Color.primary)
                         .frame(width: 24, height: 24)
                         .mizuGlassCircle(.regular, interactive: true)
                 }
@@ -148,22 +164,95 @@ struct SidebarView: View {
         let running = model.runtimeState(for: vm.id).status == .running
         if running {
             if vm.displayMode == .nativeWindow {
-                Button("Open Display Window") { model.openDisplayWindow(vm.id) }
+                Button {
+                    model.openDisplayWindow(vm.id)
+                } label: {
+                    Label("Open Display Window", systemImage: "macwindow")
+                }
             }
-            Button("Shut Down") { model.gracefulShutdownVM(vm.id) }
-            Button("Force Stop") { model.forceStopVM(vm.id) }
-            Button("Snapshots…") { model.snapshotsVMId = vm.id }
+            Button {
+                model.gracefulShutdownVM(vm.id)
+            } label: {
+                Label("Shut Down", systemImage: "power")
+            }
+            Button {
+                model.resetVM(vm.id)
+            } label: {
+                Label("Reset", systemImage: "arrow.counterclockwise")
+            }
+            Button(role: .destructive) {
+                model.forceStopVM(vm.id)
+            } label: {
+                Label("Force Stop", systemImage: "stop.fill")
+            }
+            Button {
+                model.snapshotsVMId = vm.id
+            } label: {
+                Label("Snapshots…", systemImage: "clock.arrow.circlepath")
+            }
         } else {
-            Button("Start") { model.startVM(vm.id) }
+            Button {
+                model.startVM(vm.id)
+            } label: {
+                Label("Run", systemImage: "play.fill")
+            }
         }
+
         Divider()
-        Button("Settings…") { model.editingVM = vm }
-        Button("Reveal Disk in Finder") {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: vm.diskPath)])
+
+        Button {
+            model.editingVM = vm
+        } label: {
+            Label("Edit…", systemImage: "slider.horizontal.3")
         }
+        Button {
+            model.beginRenaming(vm.id)
+        } label: {
+            Label("Rename…", systemImage: "pencil")
+        }
+        Button {
+            model.iconPickerVM = vm
+        } label: {
+            Label("Change Icon…", systemImage: "photo")
+        }
+        Button {
+            model.cloneVM(vm.id)
+        } label: {
+            Label("Clone…", systemImage: "doc.on.doc")
+        }
+        .disabled(running || vm.utmSuspendedWarning)
+
         Divider()
-        Button("Remove…", role: .destructive) {
+
+        Button {
+            model.moveVM(vm.id, delta: -1)
+        } label: {
+            Label("Move Up", systemImage: "arrow.up")
+        }
+        .disabled(!model.canMoveVM(vm.id, delta: -1))
+
+        Button {
+            model.moveVM(vm.id, delta: 1)
+        } label: {
+            Label("Move Down", systemImage: "arrow.down")
+        }
+        .disabled(!model.canMoveVM(vm.id, delta: 1))
+
+        Divider()
+
+        Button {
+            let target = vm.sourceUtmPath ?? vm.diskPath
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: target)])
+        } label: {
+            Label("Show in Finder", systemImage: "folder")
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
             confirmDeleteVM.value = vm
+        } label: {
+            Label("Delete…", systemImage: "trash")
         }
     }
 }

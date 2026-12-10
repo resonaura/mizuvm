@@ -64,4 +64,16 @@ final class UtmImporterTests: XCTestCase {
         try clearedData.write(to: URL(fileURLWithPath: "\(bundle)/snapshots.plist"))
         XCTAssertFalse(UtmImporter.isBundleSuspended(at: bundle))
     }
+
+    func testCustomIconImportIntoManagedStore() throws {
+        let dir = "/tmp/mizuvm-icon-test-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let store = VMStore(baseDir: dir)
+        let src = "\(dir)/avatar.png"
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: URL(fileURLWithPath: src))
+        let id = UUID()
+        let copied = try store.importCustomIcon(from: src, for: id)
+        XCTAssertTrue(copied.hasPrefix(store.iconsDir))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copied))
+    }
 }

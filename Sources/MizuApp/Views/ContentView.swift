@@ -26,14 +26,14 @@ struct ContentView: View {
             if let toast = model.toastMessage {
                 HStack(spacing: 8) {
                     Image(systemName: "drop.fill")
-                        .foregroundStyle(MizuTheme.aeroCyan)
+                        .foregroundStyle(.secondary)
                     Text(toast)
                         .font(.callout.weight(.medium))
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
                 .mizuGlassCapsule(.regular)
-                .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+                .shadow(color: .black.opacity(0.20), radius: 14, y: 6)
                 .padding(.bottom, 20)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -46,6 +46,16 @@ struct ContentView: View {
         .sheet(item: $model.editingVM) { vm in
             VMSettingsSheet(config: vm)
                 .environmentObject(model)
+        }
+        .sheet(item: $model.iconPickerVM) { vm in
+            IconPickerSheet(
+                title: vm.name,
+                fallbackSymbol: vm.osFamily.sfSymbol,
+                defaultIconName: vm.osFamily.defaultIconName,
+                currentIcon: vm.iconName
+            ) { chosen in
+                model.setVMIcon(vm.id, iconName: chosen)
+            }
         }
         .sheet(
             isPresented: Binding(
@@ -73,57 +83,51 @@ struct ContentView: View {
     }
 
     private var emptyState: some View {
-        ZStack {
-            MizuTheme.heroGradient
-                .opacity(0.22)
-                .ignoresSafeArea()
+        VStack(spacing: 20) {
+            ZStack {
+                Circle()
+                    .fill(Color.primary.opacity(0.06))
+                    .frame(width: 88, height: 88)
+                    .mizuGlassCircle(.regular)
+                Image(systemName: "drop.halffull")
+                    .font(.system(size: 38, weight: .semibold))
+                    .foregroundStyle(.primary)
+            }
 
-            VStack(spacing: 20) {
-                ZStack {
-                    Circle()
-                        .fill(MizuTheme.waterAccent.opacity(0.16))
-                        .frame(width: 92, height: 92)
-                        .mizuGlassCircle(.regular, tint: MizuTheme.aeroCyan.opacity(0.25))
-                    Image(systemName: "drop.halffull")
-                        .font(.system(size: 42, weight: .semibold))
-                        .foregroundStyle(MizuTheme.aeroCyan.gradient)
-                }
+            VStack(spacing: 6) {
+                Text("Welcome to mizuVM")
+                    .font(.largeTitle.bold())
+                Text("Create a virtual machine or import an existing UTM bundle.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 400)
+            }
 
-                VStack(spacing: 6) {
-                    Text("Welcome to mizuVM")
-                        .font(.largeTitle.bold())
-                    Text("Create a virtual machine with Aero 3D Metal acceleration or import an existing UTM bundle.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 420)
-                }
-
-                MizuGlassContainer(spacing: 12) {
-                    HStack(spacing: 12) {
-                        Button {
-                            model.showingNewVM = true
-                        } label: {
-                            Label("New Virtual Machine", systemImage: "plus")
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                        }
-                        .mizuGlassButton(prominent: true, tint: MizuTheme.waterAccent)
-
-                        Button {
-                            if let path = FilePicker.pickFile(title: "Import UTM Bundle", extensions: ["utm"], allowDirectories: true) {
-                                model.importUTMBundle(at: path, cloneDisk: false)
-                            }
-                        } label: {
-                            Label("Import .utm", systemImage: "square.and.arrow.down")
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                        }
-                        .mizuGlassButton()
+            MizuGlassContainer(spacing: 12) {
+                HStack(spacing: 12) {
+                    Button {
+                        model.showingNewVM = true
+                    } label: {
+                        Label("New Virtual Machine", systemImage: "plus")
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
                     }
+                    .mizuGlassButton()
+
+                    Button {
+                        if let path = FilePicker.pickFile(title: "Import UTM Bundle", extensions: ["utm"], allowDirectories: true) {
+                            model.importUTMBundle(at: path, cloneDisk: false)
+                        }
+                    } label: {
+                        Label("Import .utm", systemImage: "square.and.arrow.down")
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                    }
+                    .mizuGlassButton()
                 }
             }
-            .padding(32)
         }
+        .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

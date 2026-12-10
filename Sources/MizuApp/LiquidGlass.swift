@@ -5,6 +5,13 @@ enum MizuGlassVariant {
     case clear
 }
 
+/// Only `.danger` and `.warning` carry semantic Apple tints; all normal controls stay neutral.
+enum MizuButtonTone {
+    case neutral
+    case danger
+    case warning
+}
+
 struct MizuGlassContainer<Content: View>: View {
     let spacing: CGFloat
     @ViewBuilder let content: () -> Content
@@ -88,35 +95,38 @@ extension View {
         )
     }
 
+    /// Native Apple Liquid Glass button.
+    /// Neutral buttons remain colorless glass; only `.danger` (systemRed) and `.warning` (systemOrange) are tinted.
     @ViewBuilder
-    func mizuGlassButton(prominent: Bool = false, tint: Color? = nil) -> some View {
+    func mizuGlassButton(tone: MizuButtonTone = .neutral) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
-            if prominent {
-                if let tint {
-                    self.buttonStyle(.glassProminent).tint(tint)
-                } else {
-                    self.buttonStyle(.glassProminent)
-                }
-            } else {
-                if let tint {
-                    self.buttonStyle(.glass).tint(tint)
-                } else {
-                    self.buttonStyle(.glass)
-                }
+            switch tone {
+            case .neutral:
+                self.buttonStyle(.glass)
+            case .danger:
+                self.buttonStyle(.glassProminent).tint(MizuTheme.danger)
+            case .warning:
+                self.buttonStyle(.glassProminent).tint(MizuTheme.warning)
             }
         } else {
-            if prominent {
-                self.buttonStyle(.borderedProminent).tint(tint ?? MizuTheme.waterAccent)
-            } else {
+            switch tone {
+            case .neutral:
                 self.buttonStyle(.bordered)
+            case .danger:
+                self.buttonStyle(.borderedProminent).tint(MizuTheme.danger)
+            case .warning:
+                self.buttonStyle(.borderedProminent).tint(MizuTheme.warning)
             }
         }
         #else
-        if prominent {
-            self.buttonStyle(.borderedProminent).tint(tint ?? MizuTheme.waterAccent)
-        } else {
+        switch tone {
+        case .neutral:
             self.buttonStyle(.bordered)
+        case .danger:
+            self.buttonStyle(.borderedProminent).tint(MizuTheme.danger)
+        case .warning:
+            self.buttonStyle(.borderedProminent).tint(MizuTheme.warning)
         }
         #endif
     }

@@ -55,6 +55,43 @@ struct MizuVMApp: App {
                 }
                 .keyboardShortcut("r", modifiers: .command)
             }
+
+            CommandMenu("Virtual Machine") {
+                Button("Rename…") {
+                    if let vm = model.selectedVM {
+                        model.beginRenaming(vm.id)
+                    }
+                }
+                .disabled(model.selectedVM == nil)
+
+                Button("Change Icon…") {
+                    model.iconPickerVM = model.selectedVM
+                }
+                .disabled(model.selectedVM == nil)
+
+                Button("Clone…") {
+                    if let vm = model.selectedVM {
+                        model.cloneVM(vm.id)
+                    }
+                }
+                .disabled(model.selectedVM == nil)
+
+                Divider()
+
+                Button("Move Up") {
+                    if let vm = model.selectedVM {
+                        model.moveVM(vm.id, delta: -1)
+                    }
+                }
+                .disabled(model.selectedVM.map { !model.canMoveVM($0.id, delta: -1) } ?? true)
+
+                Button("Move Down") {
+                    if let vm = model.selectedVM {
+                        model.moveVM(vm.id, delta: 1)
+                    }
+                }
+                .disabled(model.selectedVM.map { !model.canMoveVM($0.id, delta: 1) } ?? true)
+            }
         }
 
         WindowGroup(id: "vm-display", for: UUID.self) { $vmId in

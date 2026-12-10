@@ -10,6 +10,8 @@ final class OSIconStore {
     private let iconsDir: String?
     let availableIconNames: [String]
 
+    nonisolated static let supportedCustomExtensions = ["png", "icns", "jpg", "jpeg", "tiff", "heic", "webp"]
+
     static let featuredIconNames: [String] = [
         "Windows7",
         "windows-xp",
@@ -59,11 +61,14 @@ final class OSIconStore {
         }
     }
 
+    func invalidate(_ key: String) {
+        cache.removeValue(forKey: key)
+    }
+
     func image(named name: String) -> NSImage? {
         if let cached = cache[name] {
             return cached
         }
-        // Custom file path
         if name.contains("/"), let img = NSImage(contentsOfFile: name) {
             cache[name] = img
             return img
@@ -74,7 +79,6 @@ final class OSIconStore {
                 cache[name] = img
                 return img
             }
-            // Case-insensitive match (e.g. windows7 vs Windows7)
             if let match = availableIconNames.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
                 let path = "\(dir)/\(match).png"
                 if let img = NSImage(contentsOfFile: path) {
@@ -90,33 +94,38 @@ final class OSIconStore {
 struct OSIconView: View {
     let iconName: String
     let fallbackSymbol: String
-    let accent: Color
     var size: CGFloat = 34
     var showGlassBackdrop: Bool = true
+
+    private var isCustomFile: Bool {
+        iconName.contains("/")
+    }
 
     var body: some View {
         ZStack {
             if showGlassBackdrop {
-                RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                    .fill(accent.opacity(0.14))
+                RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
                     .overlay(
-                        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                            .strokeBorder(.white.opacity(0.22), lineWidth: 0.75)
+                        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
                     )
                     .frame(width: size, height: size)
             }
 
             if let nsImg = OSIconStore.shared.image(named: iconName) {
+                let innerSize = showGlassBackdrop ? size * 0.76 : size
                 Image(nsImage: nsImg)
                     .resizable()
                     .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: showGlassBackdrop ? size * 0.74 : size, height: showGlassBackdrop ? size * 0.74 : size)
-                    .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
+                    .aspectRatio(contentMode: isCustomFile ? .fill : .fit)
+                    .frame(width: innerSize, height: innerSize)
+                    .clipShape(RoundedRectangle(cornerRadius: isCustomFile ? innerSize * 0.22 : 0, style: .continuous))
+                    .shadow(color: .black.opacity(0.20), radius: 2, y: 1)
             } else {
                 Image(systemName: fallbackSymbol)
-                    .font(.system(size: size * 0.48, weight: .semibold))
-                    .foregroundStyle(accent)
+                    .font(.system(size: size * 0.46, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(width: size, height: size)

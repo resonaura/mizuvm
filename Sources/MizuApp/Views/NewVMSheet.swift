@@ -5,7 +5,9 @@ import SwiftUI
 @MainActor
 private final class NewVMFormState: ObservableObject {
     @Published var selectedPresetId: String = "vista-aero"
-    @Published var name: String = "Windows Vista (Aero + DirectX 9)"
+    @Published var name: String = "Windows Vista"
+    @Published var customIconName: String?
+    @Published var showingIconPicker: Bool = false
     @Published var diskMode: DiskMode = .createNew
     @Published var diskSizeGB: Int = 24
     @Published var existingDiskPath: String = ""
@@ -42,7 +44,7 @@ struct NewVMSheet: View {
                 Button(form.isCreating ? "Creating…" : "Create VM") {
                     createVM()
                 }
-                .mizuGlassButton(prominent: true, tint: MizuTheme.waterAccent)
+                .mizuGlassButton()
                 .disabled(form.isCreating || form.name.trimmingCharacters(in: .whitespaces).isEmpty || (form.diskMode == .useExisting && form.existingDiskPath.isEmpty))
                 .keyboardShortcut(.defaultAction)
             }
@@ -53,13 +55,19 @@ struct NewVMSheet: View {
             Form {
                 Section("Preset") {
                     HStack(spacing: 12) {
-                        OSIconView(
-                            iconName: form.selectedPreset.osFamily.defaultIconName,
-                            fallbackSymbol: form.selectedPreset.osFamily.sfSymbol,
-                            accent: MizuTheme.waterAccent,
-                            size: 44,
-                            showGlassBackdrop: true
-                        )
+                        Button {
+                            form.showingIconPicker = true
+                        } label: {
+                            OSIconView(
+                                iconName: form.customIconName ?? form.selectedPreset.osFamily.defaultIconName,
+                                fallbackSymbol: form.selectedPreset.osFamily.sfSymbol,
+                                size: 46,
+                                showGlassBackdrop: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help("Choose Icon…")
+
                         VStack(alignment: .leading, spacing: 4) {
                             Picker("Operating System", selection: $form.selectedPresetId) {
                                 ForEach(VMPreset.all) { preset in
@@ -120,6 +128,16 @@ struct NewVMSheet: View {
             .formStyle(.grouped)
         }
         .frame(width: 580, height: 470)
+        .sheet(isPresented: $form.showingIconPicker) {
+            IconPickerSheet(
+                title: form.name.isEmpty ? "New VM" : form.name,
+                fallbackSymbol: form.selectedPreset.osFamily.sfSymbol,
+                defaultIconName: form.selectedPreset.osFamily.defaultIconName,
+                currentIcon: form.customIconName
+            ) { chosen in
+                form.customIconName = chosen
+            }
+        }
     }
 
     private func createVM() {
@@ -131,6 +149,7 @@ struct NewVMSheet: View {
         let size = form.diskSizeGB
         let existing = form.existingDiskPath
         let bootCD = form.bootFromCD
+        let pickedIcon = form.customIconName
 
         Task {
             do {
@@ -142,6 +161,13 @@ struct NewVMSheet: View {
                 }
                 var cfg = preset.makeConfig(trimmedName, diskPath, iso)
                 cfg.bootFromCD = bootCD && iso != nil
+                if let pickedIcon {
+                    if pickedIcon.contains("/") {
+                        cfg.iconName = (try? model.store.importCustomIcon(from: pickedIcon, for: cfg.id)) ?? pickedIcon
+                    } else {
+                        cfg.iconName = pickedIcon
+                    }
+                }
                 await MainActor.run {
                     model.addVM(cfg)
                     form.isCreating = false

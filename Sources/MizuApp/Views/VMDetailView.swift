@@ -22,10 +22,6 @@ struct VMDetailView: View {
         state.status == .running || state.status == .starting || state.status == .stopping
     }
 
-    private var accent: Color {
-        MizuTheme.accentColor(for: vm.osFamily, backend: vm.backend)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             if vm.utmSuspendedWarning {
@@ -113,7 +109,7 @@ struct VMDetailView: View {
     private var suspendedWarningBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(MizuTheme.warning)
             Text("Saved state active in UTM. Shut it down cleanly in UTM before launching here.")
                 .font(.callout)
             Spacer()
@@ -135,12 +131,12 @@ struct VMDetailView: View {
                 }
                 model.updateVM(cleared)
             }
-            .mizuGlassButton()
+            .mizuGlassButton(tone: .warning)
             .controlSize(.small)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .mizuGlassRoundedRect(cornerRadius: 12, variant: .regular, tint: .orange.opacity(0.18))
+        .mizuGlassRoundedRect(cornerRadius: 12, variant: .regular, tint: MizuTheme.warning.opacity(0.16))
         .padding(.horizontal, 20)
         .padding(.top, 10)
     }
@@ -179,19 +175,38 @@ struct VMDetailView: View {
 
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {
-                    OSIconView(
-                        iconName: vm.effectiveIconName,
-                        fallbackSymbol: vm.osFamily.sfSymbol,
-                        accent: accent,
-                        size: 46,
-                        showGlassBackdrop: false
-                    )
+                    Button {
+                        model.iconPickerVM = vm
+                    } label: {
+                        OSIconView(
+                            iconName: vm.effectiveIconName,
+                            fallbackSymbol: vm.osFamily.sfSymbol,
+                            size: 46,
+                            showGlassBackdrop: false
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Change Icon…")
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(vm.name)
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+                        HStack(spacing: 6) {
+                            Text(vm.name)
+                                .font(.title2.bold())
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+                                .onTapGesture(count: 2) {
+                                    model.beginRenaming(vm.id)
+                                }
+                            Button {
+                                model.beginRenaming(vm.id)
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.65))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Rename VM")
+                        }
                         if !vm.notes.isEmpty {
                             Text(vm.notes)
                                 .font(.caption)
@@ -241,7 +256,7 @@ struct VMDetailView: View {
                             .padding(.vertical, 10)
                             .mizuGlassCapsule(
                                 .regular,
-                                tint: isRunning ? Color.red.opacity(0.55) : accent.opacity(0.60),
+                                tint: isRunning ? MizuTheme.danger.opacity(0.55) : nil,
                                 interactive: true
                             )
                         }
@@ -249,11 +264,11 @@ struct VMDetailView: View {
 
                         if isRunning {
                             if vm.displayMode == .nativeWindow {
-                                dockIconButton("macwindow", help: "Open Display Window", tint: accent.opacity(0.45)) {
+                                dockIconButton("macwindow", help: "Open Display Window") {
                                     model.openDisplayWindow(vm.id)
                                 }
                             }
-                            dockIconButton("stop.fill", help: "Force Stop", tint: .red.opacity(0.35)) {
+                            dockIconButton("stop.fill", help: "Force Stop", tint: MizuTheme.danger.opacity(0.45)) {
                                 model.forceStopVM(vm.id)
                             }
                             dockIconButton("arrow.counterclockwise", help: "Reset") {

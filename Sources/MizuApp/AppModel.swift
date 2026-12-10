@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
 
     @Published var showingNewVM = false
     @Published var editingVM: VMConfig?
+    @Published var iconPickerVM: VMConfig?
+    @Published var renamingVMId: UUID?
     @Published var snapshotsVMId: UUID?
     @Published var toastMessage: String?
     @Published var errorMessage: String?
@@ -178,7 +180,15 @@ final class AppModel: ObservableObject {
 
     func updateVM(_ updated: VMConfig) {
         guard let idx = vms.firstIndex(where: { $0.id == updated.id }) else { return }
-        vms[idx] = updated
+        var copy = updated
+        if let path = copy.iconName, path.contains("/"), !path.hasPrefix(store.iconsDir) {
+            if let imported = try? store.importCustomIcon(from: path, for: copy.id) {
+                OSIconStore.shared.invalidate(path)
+                OSIconStore.shared.invalidate(imported)
+                copy.iconName = imported
+            }
+        }
+        vms[idx] = copy
         persist()
         refreshAllDiskStats()
     }

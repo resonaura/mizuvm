@@ -15,6 +15,7 @@ public final class VMStore: Sendable {
     public let vmsFilePath: String
     public let disksDir: String
     public let driversDir: String
+    public let iconsDir: String
     public let logsDir: String
     public let screenshotsDir: String
     public let pipelineCacheDir: String
@@ -33,12 +34,13 @@ public final class VMStore: Sendable {
         self.vmsFilePath = "\(root)/vms.json"
         self.disksDir = "\(root)/disks"
         self.driversDir = "\(root)/drivers"
+        self.iconsDir = "\(root)/icons"
         self.logsDir = "\(root)/logs"
         self.screenshotsDir = "\(root)/screenshots"
         self.pipelineCacheDir = "\(root)/pipelines"
 
         let fm = FileManager.default
-        for dir in [root, disksDir, driversDir, logsDir, screenshotsDir, pipelineCacheDir] {
+        for dir in [root, disksDir, driversDir, iconsDir, logsDir, screenshotsDir, pipelineCacheDir] {
             try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
         }
     }
@@ -93,6 +95,22 @@ public final class VMStore: Sendable {
 
     public func screenshotPath(for vmId: UUID) -> String {
         "\(screenshotsDir)/\(vmId.uuidString.lowercased()).png"
+    }
+
+    /// Copies a user-selected custom icon image into `iconsDir` so deleting/moving the original
+    /// source file never breaks the VM's icon (matching UTM's embedded custom icon behavior).
+    public func importCustomIcon(from sourcePath: String, for vmId: UUID) throws -> String {
+        let fm = FileManager.default
+        try fm.createDirectory(atPath: iconsDir, withIntermediateDirectories: true)
+        let ext = URL(fileURLWithPath: sourcePath).pathExtension.lowercased()
+        let safeExt = ext.isEmpty ? "png" : ext
+        let stamp = Int(Date().timeIntervalSince1970)
+        let dest = "\(iconsDir)/\(vmId.uuidString.lowercased())-\(stamp).\(safeExt)"
+        if fm.fileExists(atPath: dest) {
+            try fm.removeItem(atPath: dest)
+        }
+        try fm.copyItem(atPath: sourcePath, toPath: dest)
+        return dest
     }
 
     public func createQcow2Disk(named name: String, sizeGB: Int, locator: RuntimeLocator = .shared) throws -> String {

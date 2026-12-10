@@ -193,7 +193,6 @@ struct VMDisplayWindow: View {
             OSIconView(
                 iconName: vm.effectiveIconName,
                 fallbackSymbol: vm.osFamily.sfSymbol,
-                accent: MizuTheme.accentColor(for: vm.osFamily, backend: vm.backend),
                 size: 56,
                 showGlassBackdrop: true
             )
@@ -209,7 +208,7 @@ struct VMDisplayWindow: View {
                         Label("Start", systemImage: "play.fill")
                             .padding(.horizontal, 8)
                     }
-                    .mizuGlassButton(prominent: true, tint: MizuTheme.waterAccent)
+                    .mizuGlassButton()
 
                     Button("Close") {
                         dismiss()

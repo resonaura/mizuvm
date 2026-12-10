@@ -6,6 +6,7 @@ struct VMSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @StateObject private var draftBox: StateBox<VMConfig>
+    @StateObject private var showingIconPicker = StateBox<Bool>(false)
 
     init(config: VMConfig) {
         _draftBox = StateObject(wrappedValue: StateBox(config))
@@ -27,7 +28,7 @@ struct VMSettingsSheet: View {
                     model.showToast("Saved settings for \(draftBox.value.name)")
                     dismiss()
                 }
-                .mizuGlassButton(prominent: true, tint: MizuTheme.waterAccent)
+                .mizuGlassButton()
                 .keyboardShortcut(.defaultAction)
             }
             .padding(16)
@@ -51,33 +52,53 @@ struct VMSettingsSheet: View {
             .padding(16)
         }
         .frame(width: 680, height: 520)
+        .sheet(isPresented: $showingIconPicker.value) {
+            IconPickerSheet(
+                title: draft.name,
+                fallbackSymbol: draft.osFamily.sfSymbol,
+                defaultIconName: draft.osFamily.defaultIconName,
+                currentIcon: draft.iconName
+            ) { chosen in
+                draftBox.value.iconName = chosen
+            }
+        }
     }
 
     private var generalTab: some View {
         Form {
             Section("Identity & OS Icon") {
                 HStack(spacing: 14) {
-                    OSIconView(
-                        iconName: draft.effectiveIconName,
-                        fallbackSymbol: draft.osFamily.sfSymbol,
-                        accent: MizuTheme.accentColor(for: draft.osFamily, backend: draft.backend),
-                        size: 52,
-                        showGlassBackdrop: true
-                    )
+                    Button {
+                        showingIconPicker.value = true
+                    } label: {
+                        OSIconView(
+                            iconName: draft.effectiveIconName,
+                            fallbackSymbol: draft.osFamily.sfSymbol,
+                            size: 52,
+                            showGlassBackdrop: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Choose Icon…")
+
                     VStack(alignment: .leading, spacing: 6) {
                         TextField("VM Name", text: $draftBox.value.name)
                         HStack(spacing: 8) {
-                            Menu("All \(OSIconStore.shared.availableIconNames.count) OS Icons") {
-                                ForEach(OSIconStore.shared.availableIconNames, id: \.self) { name in
-                                    Button(name) { draftBox.value.iconName = name }
-                                }
+                            Button("Browse Icons…") {
+                                showingIconPicker.value = true
                             }
+                            .mizuGlassButton()
                             .controlSize(.small)
-                            Button("Custom PNG…") {
-                                if let path = FilePicker.pickFile(title: "Choose Custom OS Icon", extensions: ["png", "icns", "jpg"]) {
+
+                            Button("Custom Image…") {
+                                if let path = FilePicker.pickFile(
+                                    title: "Choose Custom OS Icon",
+                                    extensions: OSIconStore.supportedCustomExtensions
+                                ) {
                                     draftBox.value.iconName = path
                                 }
                             }
+                            .mizuGlassButton()
                             .controlSize(.small)
                         }
                     }
@@ -93,13 +114,12 @@ struct VMSettingsSheet: View {
                                 OSIconView(
                                     iconName: icon,
                                     fallbackSymbol: "desktopcomputer",
-                                    accent: MizuTheme.waterAccent,
                                     size: 34,
                                     showGlassBackdrop: true
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .strokeBorder(selected ? MizuTheme.waterAccent : .clear, lineWidth: 2)
+                                        .strokeBorder(selected ? Color.primary : .clear, lineWidth: 2)
                                 )
                             }
                             .buttonStyle(.plain)

@@ -188,6 +188,13 @@ struct MizuSelfTestRunner {
         try assertEq(loaded[0].name, "Roundtrip Vista")
         try assertEq(loaded[0].backend, .aero3d)
         try assertEq(loaded[0].cdromISOPath, "/tmp/tools.iso")
+
+        // Verify custom icon import copies into managed iconsDir
+        let srcIcon = "\(dir)/sample-icon.png"
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: URL(fileURLWithPath: srcIcon))
+        let importedIcon = try store.importCustomIcon(from: srcIcon, for: vm.id)
+        try assertTrue(importedIcon.hasPrefix(store.iconsDir), "icon should live in managed iconsDir")
+        try assertTrue(FileManager.default.fileExists(atPath: importedIcon), "imported icon should exist")
     }
 
     static func testParseSnapshots() throws {
