@@ -54,7 +54,7 @@ final class VMCanvasNSView: NSView {
 
     private func setupLayer() {
         wantsLayer = true
-        layer?.backgroundColor = NSColor(red: 0.04, green: 0.05, blue: 0.07, alpha: 1.0).cgColor
+        layer?.backgroundColor = NSColor.black.cgColor
         displayLayer.contentsGravity = .resize
         displayLayer.actions = [
             "bounds": NSNull(),

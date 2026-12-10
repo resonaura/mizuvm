@@ -155,6 +155,10 @@ struct VMDetailView: View {
 
     private var heroStageCard: some View {
         let heroImage = vm.screenshotPath.flatMap { NSImage(contentsOfFile: $0) }
+        let hasImage = heroImage != nil
+        let titleColor: Color = hasImage ? .white : .primary
+        let subtitleColor: Color = hasImage ? .white.opacity(0.80) : .secondary
+
         return ZStack {
             ProgressiveBlurHero(image: heroImage)
 
@@ -177,8 +181,8 @@ struct VMDetailView: View {
                         HStack(spacing: 6) {
                             Text(vm.name)
                                 .font(.title2.bold())
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+                                .foregroundStyle(titleColor)
+                                .shadow(color: hasImage ? .black.opacity(0.40) : .clear, radius: 6, y: 2)
                                 .onTapGesture(count: 2) {
                                     model.beginRenaming(vm.id)
                                 }
@@ -187,7 +191,7 @@ struct VMDetailView: View {
                             } label: {
                                 Image(systemName: "pencil")
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.65))
+                                    .foregroundStyle(subtitleColor)
                             }
                             .buttonStyle(.plain)
                             .help("Rename VM")
@@ -195,7 +199,7 @@ struct VMDetailView: View {
                         if !vm.notes.isEmpty {
                             Text(vm.notes)
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.78))
+                                .foregroundStyle(subtitleColor)
                                 .lineLimit(1)
                         }
                     }
@@ -206,20 +210,20 @@ struct VMDetailView: View {
                         HStack(spacing: 8) {
                             if isRunning {
                                 if vm.displayMode == .nativeWindow {
-                                    dockIconButton("macwindow", help: "Open Display Window") {
+                                    dockIconButton("macwindow", help: "Open Display Window", fg: titleColor) {
                                         model.openDisplayWindow(vm.id)
                                     }
                                 }
-                                dockIconButton("camera.fill", help: "Screenshot") {
+                                dockIconButton("camera.fill", help: "Screenshot", fg: titleColor) {
                                     model.captureScreenshot(vm.id)
                                 }
-                                dockIconButton("keyboard", help: "Ctrl+Alt+Del") {
+                                dockIconButton("keyboard", help: "Ctrl+Alt+Del", fg: titleColor) {
                                     model.sendCtrlAltDel(vm.id)
                                 }
-                                dockIconButton("arrow.counterclockwise", help: "Reset") {
+                                dockIconButton("arrow.counterclockwise", help: "Reset", fg: titleColor) {
                                     model.resetVM(vm.id)
                                 }
-                                dockIconButton("stop.fill", help: "Force Stop", tint: MizuTheme.danger.opacity(0.45)) {
+                                dockIconButton("stop.fill", help: "Force Stop", fg: .white, tint: MizuTheme.danger.opacity(0.55)) {
                                     model.forceStopVM(vm.id)
                                 }
                             }
@@ -243,12 +247,12 @@ struct VMDetailView: View {
                                     Text(isRunning ? "Shut Down" : "Start")
                                         .font(.callout.weight(.semibold))
                                 }
-                                .foregroundStyle(.white)
+                                .foregroundStyle(isRunning ? .white : titleColor)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
                                 .mizuGlassCapsule(
                                     .regular,
-                                    tint: isRunning ? MizuTheme.danger.opacity(0.55) : nil,
+                                    tint: isRunning ? MizuTheme.danger.opacity(0.60) : nil,
                                     interactive: true
                                 )
                             }
@@ -266,16 +270,15 @@ struct VMDetailView: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.75)
         )
-        .shadow(color: .black.opacity(0.16), radius: 14, y: 6)
     }
 
-    private func dockIconButton(_ symbol: String, help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+    private func dockIconButton(_ symbol: String, help: String, fg: Color, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(fg)
                 .frame(width: 34, height: 34)
                 .mizuGlassCircle(.regular, tint: tint, interactive: true)
         }
@@ -320,10 +323,10 @@ struct VMDetailView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(.white.opacity(0.10), lineWidth: 0.75)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 0.75)
         )
     }
 

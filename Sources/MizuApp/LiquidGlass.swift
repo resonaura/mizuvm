@@ -53,12 +53,12 @@ extension View {
         } else {
             self
                 .background(variant == .clear ? .ultraThinMaterial : .regularMaterial, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 0.75))
+                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75))
         }
         #else
         self
             .background(variant == .clear ? .ultraThinMaterial : .regularMaterial, in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 0.75))
+            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75))
         #endif
     }
 

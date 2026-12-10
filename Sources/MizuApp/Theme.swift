@@ -13,20 +13,10 @@ final class StateBox<Value>: ObservableObject {
 }
 
 enum MizuTheme {
-    // Pure Apple macOS semantic colors — no custom chromatic button tints
+    // Pure Apple macOS semantic colors — no custom backgrounds or chromatic accents
     static let danger = Color(nsColor: .systemRed)
     static let warning = Color(nsColor: .systemOrange)
     static let success = Color(nsColor: .systemGreen)
-
-    static let heroGradient = LinearGradient(
-        colors: [
-            Color(white: 0.14),
-            Color(white: 0.09),
-            Color(white: 0.06),
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
 
     static func statusColor(for status: VMRunStatus) -> Color {
         switch status {

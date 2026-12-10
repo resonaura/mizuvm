@@ -26,8 +26,11 @@ struct VMDisplayWindow: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.04, green: 0.05, blue: 0.07)
-                .ignoresSafeArea()
+            if isRunning {
+                Color.black.ignoresSafeArea()
+            } else {
+                Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+            }
 
             if let vm, let session {
                 VMDisplayCanvasContainer(vm: vm, session: session, isRunning: isRunning)
@@ -198,7 +201,7 @@ struct VMDisplayWindow: View {
             )
             Text("\(vm.name) is powered off")
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
 
             MizuGlassContainer(spacing: 10) {
                 HStack(spacing: 10) {

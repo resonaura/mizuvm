@@ -1,11 +1,34 @@
 import MizuCore
 import SwiftUI
 
+private enum SettingsSection: String, CaseIterable, Identifiable {
+    case general = "General"
+    case system = "System"
+    case display = "Display & 3D"
+    case drives = "Drives"
+    case devices = "Audio & Net"
+    case advanced = "QEMU Command"
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .general: return "info.circle"
+        case .system: return "cpu"
+        case .display: return "display"
+        case .drives: return "internaldrive"
+        case .devices: return "network"
+        case .advanced: return "terminal"
+        }
+    }
+}
+
 struct VMSettingsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
     @StateObject private var draftBox: StateBox<VMConfig>
+    @StateObject private var selectedSection = StateBox<SettingsSection>(.general)
     @StateObject private var showingIconPicker = StateBox<Bool>(false)
 
     init(config: VMConfig) {
@@ -19,6 +42,7 @@ struct VMSettingsSheet: View {
             HStack {
                 Text("Settings — \(draft.name)")
                     .font(.title3.bold())
+                    .lineLimit(1)
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .mizuGlassButton()
@@ -35,23 +59,30 @@ struct VMSettingsSheet: View {
 
             Divider()
 
-            TabView {
-                generalTab
-                    .tabItem { Label("General", systemImage: "info.circle") }
-                systemTab
-                    .tabItem { Label("System", systemImage: "cpu") }
-                displayTab
-                    .tabItem { Label("Display & 3D", systemImage: "sparkles") }
-                drivesTab
-                    .tabItem { Label("Drives", systemImage: "internaldrive") }
-                devicesTab
-                    .tabItem { Label("Audio & Net", systemImage: "network") }
-                advancedTab
-                    .tabItem { Label("QEMU Command", systemImage: "terminal") }
+            HStack(spacing: 0) {
+                List(SettingsSection.allCases, selection: $selectedSection.value) { section in
+                    Label(section.rawValue, systemImage: section.symbol)
+                        .tag(section)
+                }
+                .listStyle(.sidebar)
+                .frame(width: 176)
+
+                Divider()
+
+                Group {
+                    switch selectedSection.value {
+                    case .general: generalTab
+                    case .system: systemTab
+                    case .display: displayTab
+                    case .drives: drivesTab
+                    case .devices: devicesTab
+                    case .advanced: advancedTab
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(16)
         }
-        .frame(width: 680, height: 520)
+        .frame(width: 740, height: 540)
         .sheet(isPresented: $showingIconPicker.value) {
             IconPickerSheet(
                 title: draft.name,
@@ -66,7 +97,9 @@ struct VMSettingsSheet: View {
 
     private var generalTab: some View {
         Form {
-            Section("Identity & OS Icon") {
+            Section("Identity & Icon") {
+                TextField("Name", text: $draftBox.value.name)
+
                 HStack(spacing: 14) {
                     Button {
                         showingIconPicker.value = true
@@ -74,34 +107,32 @@ struct VMSettingsSheet: View {
                         OSIconView(
                             iconName: draft.effectiveIconName,
                             fallbackSymbol: draft.osFamily.sfSymbol,
-                            size: 52,
+                            size: 48,
                             showGlassBackdrop: true
                         )
                     }
                     .buttonStyle(.plain)
                     .help("Choose Icon…")
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        TextField("VM Name", text: $draftBox.value.name)
-                        HStack(spacing: 8) {
-                            Button("Browse Icons…") {
-                                showingIconPicker.value = true
-                            }
-                            .mizuGlassButton()
-                            .controlSize(.small)
-
-                            Button("Custom Image…") {
-                                if let path = FilePicker.pickFile(
-                                    title: "Choose Custom OS Icon",
-                                    extensions: OSIconStore.supportedCustomExtensions
-                                ) {
-                                    draftBox.value.iconName = path
-                                }
-                            }
-                            .mizuGlassButton()
-                            .controlSize(.small)
+                    HStack(spacing: 8) {
+                        Button("Browse Icons…") {
+                            showingIconPicker.value = true
                         }
+                        .mizuGlassButton()
+                        .controlSize(.small)
+
+                        Button("Custom Image…") {
+                            if let path = FilePicker.pickFile(
+                                title: "Choose Custom OS Icon",
+                                extensions: OSIconStore.supportedCustomExtensions
+                            ) {
+                                draftBox.value.iconName = path
+                            }
+                        }
+                        .mizuGlassButton()
+                        .controlSize(.small)
                     }
+                    Spacer(minLength: 0)
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -169,26 +200,28 @@ struct VMSettingsSheet: View {
     private var systemTab: some View {
         let hostMem = RuntimeLocator.hostMemoryMB()
         return Form {
-            Picker("Architecture", selection: $draftBox.value.architecture) {
-                ForEach(VMArchitecture.allCases) { arch in
-                    Text(arch.label).tag(arch)
+            Section("Processor") {
+                Picker("Architecture", selection: $draftBox.value.architecture) {
+                    ForEach(VMArchitecture.allCases) { arch in
+                        Text(arch.label).tag(arch)
+                    }
                 }
-            }
-            Picker("Machine Type", selection: $draftBox.value.machine) {
-                ForEach(VMMachine.allCases) { m in
-                    Text(m.label).tag(m)
+                Picker("Machine Type", selection: $draftBox.value.machine) {
+                    ForEach(VMMachine.allCases) { m in
+                        Text(m.label).tag(m)
+                    }
                 }
-            }
-            TextField("CPU Model (e.g. Skylake-Client, qemu64, pentium, host)", text: $draftBox.value.cpuModel)
-
-            Stepper("CPU Cores: \(draft.cpuCores)", value: $draftBox.value.cpuCores, in: 1...max(1, RuntimeLocator.hostCoreCount()))
-            Toggle("Force Multicore TCG (MTTCG — NT/XP/Vista/7)", isOn: $draftBox.value.forceMulticore)
-            if draft.architecture == .aarch64 {
-                Toggle("Apple Hypervisor (HVF)", isOn: $draftBox.value.useHypervisor)
+                TextField("CPU Model", text: $draftBox.value.cpuModel)
+                Stepper("CPU Cores: \(draft.cpuCores)", value: $draftBox.value.cpuCores, in: 1...max(1, RuntimeLocator.hostCoreCount()))
+                Toggle("Force Multicore TCG (MTTCG — NT/XP/Vista/7)", isOn: $draftBox.value.forceMulticore)
+                if draft.architecture == .aarch64 {
+                    Toggle("Apple Hypervisor (HVF)", isOn: $draftBox.value.useHypervisor)
+                }
             }
 
             Section("Memory (Host: \(MizuTheme.formatMB(hostMem)))") {
                 HStack {
+                    Text("RAM")
                     Slider(
                         value: Binding(
                             get: { Double(draftBox.value.memoryMB) },
@@ -222,44 +255,48 @@ struct VMSettingsSheet: View {
 
     private var displayTab: some View {
         Form {
-            Picker("Display Window", selection: $draftBox.value.displayMode) {
-                ForEach(VMDisplayMode.allCases) { mode in
-                    Text(mode.label).tag(mode)
+            Section("Window & Graphics") {
+                Picker("Display Window", selection: $draftBox.value.displayMode) {
+                    ForEach(VMDisplayMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
                 }
-            }
 
-            Picker("Display Adapter", selection: $draftBox.value.display) {
-                ForEach(VMDisplayHardware.allCases) { gpu in
-                    Text(gpu.label).tag(gpu)
+                Picker("Display Adapter", selection: $draftBox.value.display) {
+                    ForEach(VMDisplayHardware.allCases) { gpu in
+                        Text(gpu.label).tag(gpu)
+                    }
                 }
-            }
-            .onChange(of: draftBox.value.display) { _, newGpu in
-                if newGpu == .vmvga {
-                    draftBox.value.backend = .aero3d
+                .onChange(of: draftBox.value.display) { _, newGpu in
+                    if newGpu == .vmvga {
+                        draftBox.value.backend = .aero3d
+                    }
                 }
-            }
 
-            HStack {
-                Text("Video RAM (VRAM)")
-                Slider(
-                    value: Binding(
-                        get: { Double(draftBox.value.vramMB) },
-                        set: { draftBox.value.vramMB = Int($0) }
-                    ),
-                    in: 16...512,
-                    step: 16
-                )
-                Text("\(draft.vramMB) MB")
-                    .monospacedDigit()
-                    .frame(width: 68, alignment: .trailing)
+                HStack {
+                    Text("Video RAM (VRAM)")
+                    Slider(
+                        value: Binding(
+                            get: { Double(draftBox.value.vramMB) },
+                            set: { draftBox.value.vramMB = Int($0) }
+                        ),
+                        in: 16...512,
+                        step: 16
+                    )
+                    Text("\(draft.vramMB) MB")
+                        .monospacedDigit()
+                        .frame(width: 68, alignment: .trailing)
+                }
             }
 
             if draft.backend == .aero3d {
-                Stepper("SVGA3D vGPU Generation: \(draft.vgpuGeneration)", value: $draftBox.value.vgpuGeneration, in: 8...10)
-                Toggle("Dynamic Window Auto-Resize (VMVGA_DYNAMIC_RES)", isOn: $draftBox.value.dynamicResolution)
-                Text("Routes guest Direct3D 9 / OpenGL through DXVK + MoltenVK onto Apple Metal GPU.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Section("Aero 3D (Metal GPU)") {
+                    Stepper("SVGA3D vGPU Generation: \(draft.vgpuGeneration)", value: $draftBox.value.vgpuGeneration, in: 8...10)
+                    Toggle("Dynamic Window Auto-Resize (VMVGA_DYNAMIC_RES)", isOn: $draftBox.value.dynamicResolution)
+                    Text("Routes guest Direct3D 9 / OpenGL through DXVK + MoltenVK onto Apple Metal.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
@@ -269,7 +306,7 @@ struct VMSettingsSheet: View {
         Form {
             Section("Primary Disk") {
                 HStack {
-                    TextField("Disk Path (.qcow2 / .img)", text: $draftBox.value.diskPath)
+                    TextField("Disk Path", text: $draftBox.value.diskPath)
                     Button("Browse…") {
                         if let path = FilePicker.pickFile(title: "Select Disk Image", extensions: ["qcow2", "img", "raw"]) {
                             draftBox.value.diskPath = path
@@ -286,7 +323,7 @@ struct VMSettingsSheet: View {
             Section("CD / DVD Drive") {
                 HStack {
                     TextField(
-                        "ISO Path (optional)",
+                        "ISO Path",
                         text: Binding(
                             get: { draftBox.value.cdromISOPath ?? "" },
                             set: { draftBox.value.cdromISOPath = $0.isEmpty ? nil : $0 }
@@ -335,24 +372,29 @@ struct VMSettingsSheet: View {
 
     private var devicesTab: some View {
         Form {
-            Picker("Audio Hardware", selection: $draftBox.value.audio) {
-                ForEach(VMAudioHardware.allCases) { a in
-                    Text(a.label).tag(a)
+            Section("Audio & Network") {
+                Picker("Audio Hardware", selection: $draftBox.value.audio) {
+                    ForEach(VMAudioHardware.allCases) { a in
+                        Text(a.label).tag(a)
+                    }
+                }
+                Picker("Network Adapter", selection: $draftBox.value.network) {
+                    ForEach(VMNetworkHardware.allCases) { n in
+                        Text(n.label).tag(n)
+                    }
+                }
+                HStack {
+                    TextField("MAC Address", text: $draftBox.value.macAddress)
+                    Button("Randomize") {
+                        draftBox.value.macAddress = VMConfig.randomMacAddress()
+                    }
                 }
             }
-            Picker("Network Adapter", selection: $draftBox.value.network) {
-                ForEach(VMNetworkHardware.allCases) { n in
-                    Text(n.label).tag(n)
-                }
+
+            Section("Input & Integration") {
+                Toggle("USB Tablet (Seamless Mouse Pointer)", isOn: $draftBox.value.usbTablet)
+                Toggle("SPICE Clipboard Sharing (virtio-serial + vdagent)", isOn: $draftBox.value.clipboardSharing)
             }
-            HStack {
-                TextField("MAC Address", text: $draftBox.value.macAddress)
-                Button("Randomize") {
-                    draftBox.value.macAddress = VMConfig.randomMacAddress()
-                }
-            }
-            Toggle("USB Tablet (Seamless Mouse Pointer)", isOn: $draftBox.value.usbTablet)
-            Toggle("SPICE Clipboard Sharing (virtio-serial + vdagent)", isOn: $draftBox.value.clipboardSharing)
         }
         .formStyle(.grouped)
     }
@@ -374,7 +416,8 @@ struct VMSettingsSheet: View {
                     .padding(10)
             }
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.75))
         }
+        .padding(18)
     }
 }

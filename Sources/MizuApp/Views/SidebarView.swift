@@ -167,8 +167,7 @@ struct SidebarView: View {
     }
 
     private func dragPreview(_ vm: VMConfig) -> some View {
-        let isDark = colorScheme == .dark
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             OSIconView(
                 iconName: vm.effectiveIconName,
                 fallbackSymbol: vm.osFamily.sfSymbol,
@@ -178,11 +177,11 @@ struct SidebarView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(vm.name)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(isDark ? Color.white : Color.black)
+                    .foregroundStyle(Color(nsColor: .labelColor))
                     .lineLimit(1)
                 Text("\(vm.architecture.rawValue) • \(MizuTheme.formatMB(vm.memoryMB))")
                     .font(.caption)
-                    .foregroundStyle(isDark ? Color.white.opacity(0.68) : Color.black.opacity(0.60))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -192,11 +191,11 @@ struct SidebarView: View {
         .frame(width: 232)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(isDark ? Color(white: 0.16, opacity: 0.94) : Color(white: 0.97, opacity: 0.95))
+                .fill(Color(nsColor: .windowBackgroundColor))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(isDark ? Color.white.opacity(0.18) : Color.black.opacity(0.12), lineWidth: 1)
+                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
         )
         .environment(\.colorScheme, colorScheme)
     }
