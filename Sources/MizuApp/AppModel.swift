@@ -261,6 +261,18 @@ final class AppModel: ObservableObject {
         openDisplayWindowAction?(id)
     }
 
+    /// Activates any running external QEMU window processes (when `displayMode == .externalWindow`).
+    func activateExternalQemuWindows() {
+        for vm in vms where vm.displayMode == .externalWindow {
+            let state = runtimeState(for: vm.id)
+            if (state.status == .running || state.status == .starting),
+               let pid = state.pid,
+               let app = NSRunningApplication(processIdentifier: pid) {
+                app.activate(options: .activateIgnoringOtherApps)
+            }
+        }
+    }
+
     /// Double-click / primary action: opens and raises an active session window, or launches the VM if stopped.
     func openOrStartVM(_ id: UUID) {
         guard let config = vms.first(where: { $0.id == id }) else { return }

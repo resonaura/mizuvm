@@ -27,6 +27,34 @@ final class MizuAppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        let appWindows = sender.windows.filter {
+            $0.level == .normal
+                && $0.styleMask.contains(.titled)
+                && !$0.isExcludedFromWindowsMenu
+                && $0.sheetParent == nil
+        }
+        guard !appWindows.isEmpty else {
+            sender.activate(ignoringOtherApps: true)
+            return true
+        }
+
+        sender.activate(ignoringOtherApps: true)
+        let ordered = sender.orderedWindows.filter { win in appWindows.contains { $0 === win } }
+        let remaining = appWindows.filter { win in !ordered.contains { $0 === win } }
+        let targets = ordered + remaining
+
+        for win in targets.reversed() {
+            if win.isMiniaturized {
+                win.deminiaturize(nil)
+            }
+            win.orderFrontRegardless()
+        }
+        targets.first?.makeKeyAndOrderFront(nil)
+        model?.activateExternalQemuWindows()
+        return false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         model?.stopAllOnQuit()
     }
