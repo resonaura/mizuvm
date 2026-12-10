@@ -9,6 +9,15 @@ extension AppModel {
         persist()
     }
 
+    func moveVMs(withIdStrings idStrings: [String], to destination: Int) {
+        let uuids = Set(idStrings.compactMap(UUID.init(uuidString:)))
+        let offsets = IndexSet(vms.indices.filter { uuids.contains(vms[$0].id) })
+        guard !offsets.isEmpty else { return }
+        let clamped = max(0, min(vms.count, destination))
+        vms.move(fromOffsets: offsets, toOffset: clamped)
+        persist()
+    }
+
     func moveVM(_ id: UUID, delta: Int) {
         guard let idx = vms.firstIndex(where: { $0.id == id }) else { return }
         let target = idx + delta

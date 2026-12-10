@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     @StateObject private var hoveredId = StateBox<UUID?>(nil)
     @StateObject private var confirmDeleteVM = StateBox<VMConfig?>(nil)
 
@@ -11,6 +12,10 @@ struct SidebarView: View {
             ForEach(model.vms) { vm in
                 vmRow(vm)
                     .tag(vm.id)
+                    .contentShape(Rectangle())
+                    .draggable(vm.id.uuidString) {
+                        dragPreview(vm)
+                    }
                     .onHover { isHovering in
                         hoveredId.value = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
                     }
@@ -18,8 +23,10 @@ struct SidebarView: View {
                         vmContextMenu(vm)
                     }
             }
-            .onMove { offsets, destination in
-                model.moveVMs(from: offsets, to: destination)
+            .dropDestination(for: String.self) { items, destination in
+                Task { @MainActor in
+                    model.moveVMs(withIdStrings: items, to: destination)
+                }
             }
         }
         .listStyle(.sidebar)
@@ -157,6 +164,41 @@ struct SidebarView: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private func dragPreview(_ vm: VMConfig) -> some View {
+        let isDark = colorScheme == .dark
+        return HStack(spacing: 10) {
+            OSIconView(
+                iconName: vm.effectiveIconName,
+                fallbackSymbol: vm.osFamily.sfSymbol,
+                size: 30,
+                showGlassBackdrop: false
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(vm.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(isDark ? Color.white : Color.black)
+                    .lineLimit(1)
+                Text("\(vm.architecture.rawValue) • \(MizuTheme.formatMB(vm.memoryMB))")
+                    .font(.caption)
+                    .foregroundStyle(isDark ? Color.white.opacity(0.68) : Color.black.opacity(0.60))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(width: 232)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(isDark ? Color(white: 0.16, opacity: 0.94) : Color(white: 0.97, opacity: 0.95))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(isDark ? Color.white.opacity(0.18) : Color.black.opacity(0.12), lineWidth: 1)
+        )
+        .environment(\.colorScheme, colorScheme)
     }
 
     @ViewBuilder
