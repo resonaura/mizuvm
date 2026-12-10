@@ -5,17 +5,20 @@ public struct QemuLaunchSpec: Equatable, Sendable {
     public let arguments: [String]
     public let environment: [String: String]
     public let qmpSocketPath: String
+    public let vncSocketPath: String?
 
     public init(
         executablePath: String,
         arguments: [String],
         environment: [String: String],
-        qmpSocketPath: String
+        qmpSocketPath: String,
+        vncSocketPath: String? = nil
     ) {
         self.executablePath = executablePath
         self.arguments = arguments
         self.environment = environment
         self.qmpSocketPath = qmpSocketPath
+        self.vncSocketPath = vncSocketPath
     }
 
     public var shellPreview: String {
@@ -62,6 +65,7 @@ public struct QemuArgBuilder: Sendable {
     public func build(
         config: VMConfig,
         qmpSocketPath: String,
+        vncSocketPath: String? = nil,
         logsDir: String,
         pipelineCacheDir: String,
         verifyDiskExists: Bool = true,
@@ -72,7 +76,7 @@ public struct QemuArgBuilder: Sendable {
             throw QemuArgBuilderError.diskMissing(config.diskPath)
         }
 
-        let isAero = config.backend == .aero3d && config.architecture == .x86_64
+        let isAero = config.backend == .aero3d && (config.architecture == .x86_64 || config.architecture == .i386)
         let aeroRuntime = isAero ? locator.locateAeroRuntime(customRoot: customAeroRoot) : nil
         if isAero && aeroRuntime == nil {
             throw QemuArgBuilderError.aeroRuntimeMissing
@@ -86,12 +90,22 @@ public struct QemuArgBuilder: Sendable {
             throw QemuArgBuilderError.binaryNotFound(config.architecture, config.backend)
         }
 
+        let useNativeVnc = config.displayMode == .nativeWindow && vncSocketPath != nil
         var args: [String] = []
         var env = ProcessInfo.processInfo.environment
 
         if let aero = aeroRuntime {
             if fm.fileExists(atPath: aero.shareDir) {
                 args.append(contentsOf: ["-L", aero.shareDir])
+            }
+            if useNativeVnc {
+                // Aero runtime trims keymaps/; add Homebrew/system QEMU share dir so `-vnc` finds keymaps/en-us
+                for extraShare in ["/opt/homebrew/share/qemu", "/usr/local/share/qemu", "/usr/share/qemu"] {
+                    if fm.fileExists(atPath: "\(extraShare)/keymaps/en-us") {
+                        args.append(contentsOf: ["-L", extraShare])
+                        break
+                    }
+                }
             }
             applyAeroEnvironment(
                 env: &env,
@@ -130,7 +144,7 @@ public struct QemuArgBuilder: Sendable {
         }
 
         // Display & GPU
-        args.append(contentsOf: displayArgs(config: config, isAero: isAero))
+        args.append(contentsOf: displayArgs(config: config, isAero: isAero, vncSocketPath: useNativeVnc ? vncSocketPath : nil))
 
         // Storage (Primary + Extra + CD + Floppy)
         args.append(contentsOf: driveArgs(config: config))
@@ -171,14 +185,16 @@ public struct QemuArgBuilder: Sendable {
             executablePath: binary,
             arguments: args,
             environment: env,
-            qmpSocketPath: qmpSocketPath
+            qmpSocketPath: qmpSocketPath,
+            vncSocketPath: useNativeVnc ? vncSocketPath : nil
         )
     }
 
     private func machineArgs(config: VMConfig, isAero: Bool) -> [String] {
         if isAero {
             let base = config.machine == .q35 ? "q35" : "pc"
-            return ["-M", "\(base),vmport=on,hpet=on"]
+            let isWin9x = config.osFamily == .windows95 || config.osFamily == .windows98 || config.osFamily == .windowsME
+            return ["-M", isWin9x ? "\(base),vmport=on" : "\(base),vmport=on,hpet=on"]
         }
         switch config.machine {
         case .pc:
@@ -203,17 +219,23 @@ public struct QemuArgBuilder: Sendable {
         return ["-accel", parts.joined(separator: ",")]
     }
 
-    private func displayArgs(config: VMConfig, isAero: Bool) -> [String] {
+    private func displayArgs(config: VMConfig, isAero: Bool, vncSocketPath: String?) -> [String] {
         var out: [String] = []
-        if isAero {
+        if let vncSocketPath {
+            out.append(contentsOf: ["-display", "none"])
+            out.append(contentsOf: ["-vnc", "unix:\(vncSocketPath)"])
+        } else if isAero {
             out.append(contentsOf: ["-display", "sdl,window-close=off"])
-            out.append(contentsOf: ["-vga", "none"])
+        } else {
+            out.append(contentsOf: ["-display", "cocoa"])
+        }
+
+        out.append(contentsOf: ["-vga", "none"])
+        if isAero {
             let vram = max(64, config.vramMB)
             let vgpu = max(8, config.vgpuGeneration)
             out.append(contentsOf: ["-device", "vmvga,vgpu=\(vgpu),debug=off,vgamem_mb=\(vram)"])
         } else {
-            out.append(contentsOf: ["-display", "cocoa"])
-            out.append(contentsOf: ["-vga", "none"])
             switch config.display {
             case .vmvga, .vmwareSVGA:
                 out.append(contentsOf: ["-device", "vmware-svga,vgamem_mb=\(max(16, config.vramMB))"])
@@ -329,6 +351,8 @@ public struct QemuArgBuilder: Sendable {
             ])
         case .ac97:
             out.append(contentsOf: ["-device", "AC97,audiodev=snd0"])
+        case .es1370:
+            out.append(contentsOf: ["-device", "ES1370,audiodev=snd0"])
         case .sb16:
             out.append(contentsOf: ["-device", "sb16,audiodev=snd0"])
         }

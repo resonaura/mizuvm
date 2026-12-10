@@ -28,8 +28,22 @@ public enum VMBackend: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var label: String {
         switch self {
-        case .standard: return "Standard QEMU (Cocoa)"
+        case .standard: return "Standard QEMU"
         case .aero3d: return "Aero 3D (VMVGA + DXVK + Metal)"
+        }
+    }
+}
+
+public enum VMDisplayMode: String, Codable, CaseIterable, Sendable, Identifiable {
+    case nativeWindow = "native"
+    case externalWindow = "external"
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .nativeWindow: return "mizuVM Native Window"
+        case .externalWindow: return "External QEMU Window (SDL / Cocoa)"
         }
     }
 }
@@ -93,6 +107,7 @@ public enum VMAudioHardware: String, Codable, CaseIterable, Sendable, Identifiab
     case usbAudio = "usb-audio"
     case intelHDA = "intel-hda"
     case ac97 = "AC97"
+    case es1370 = "ES1370"
     case sb16 = "sb16"
 
     public var id: String { rawValue }
@@ -100,9 +115,10 @@ public enum VMAudioHardware: String, Codable, CaseIterable, Sendable, Identifiab
     public var label: String {
         switch self {
         case .none: return "Disabled"
-        case .usbAudio: return "USB Audio (Recommended for Vista Aero)"
+        case .usbAudio: return "USB Audio (Recommended for Vista)"
         case .intelHDA: return "Intel HD Audio (Win7+)"
         case .ac97: return "Intel AC97 (WinXP / 98 / ME)"
+        case .es1370: return "Creative AudioPCI ES1370 (Win98 / ME / XP)"
         case .sb16: return "Sound Blaster 16 (Win95 / 98 / DOS)"
         }
     }
@@ -207,6 +223,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
     public var jitCacheMB: Int
 
     public var display: VMDisplayHardware
+    public var displayMode: VMDisplayMode
     public var vramMB: Int
     public var vgpuGeneration: Int
     public var dynamicResolution: Bool
@@ -254,6 +271,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         memoryMB: Int = 1024,
         jitCacheMB: Int = 256,
         display: VMDisplayHardware = .stdVGA,
+        displayMode: VMDisplayMode = .nativeWindow,
         vramMB: Int = 256,
         vgpuGeneration: Int = 9,
         dynamicResolution: Bool = true,
@@ -290,6 +308,7 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         self.memoryMB = memoryMB
         self.jitCacheMB = jitCacheMB
         self.display = display
+        self.displayMode = displayMode
         self.vramMB = vramMB
         self.vgpuGeneration = vgpuGeneration
         self.dynamicResolution = dynamicResolution
@@ -311,6 +330,46 @@ public struct VMConfig: Codable, Equatable, Sendable, Identifiable {
         self.iconName = iconName
         self.screenshotPath = screenshotPath
         self.createdAt = createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        osFamily = try c.decodeIfPresent(VMOSFamily.self, forKey: .osFamily) ?? .other
+        backend = try c.decodeIfPresent(VMBackend.self, forKey: .backend) ?? .standard
+        architecture = try c.decodeIfPresent(VMArchitecture.self, forKey: .architecture) ?? .x86_64
+        machine = try c.decodeIfPresent(VMMachine.self, forKey: .machine) ?? .pc
+        cpuModel = try c.decodeIfPresent(String.self, forKey: .cpuModel) ?? "qemu64"
+        cpuCores = try c.decodeIfPresent(Int.self, forKey: .cpuCores) ?? 1
+        forceMulticore = try c.decodeIfPresent(Bool.self, forKey: .forceMulticore) ?? false
+        useHypervisor = try c.decodeIfPresent(Bool.self, forKey: .useHypervisor) ?? false
+        memoryMB = try c.decodeIfPresent(Int.self, forKey: .memoryMB) ?? 512
+        jitCacheMB = try c.decodeIfPresent(Int.self, forKey: .jitCacheMB) ?? 256
+        display = try c.decodeIfPresent(VMDisplayHardware.self, forKey: .display) ?? .stdVGA
+        displayMode = try c.decodeIfPresent(VMDisplayMode.self, forKey: .displayMode) ?? .nativeWindow
+        vramMB = try c.decodeIfPresent(Int.self, forKey: .vramMB) ?? 64
+        vgpuGeneration = try c.decodeIfPresent(Int.self, forKey: .vgpuGeneration) ?? 9
+        dynamicResolution = try c.decodeIfPresent(Bool.self, forKey: .dynamicResolution) ?? false
+        diskPath = try c.decode(String.self, forKey: .diskPath)
+        diskBus = try c.decodeIfPresent(VMDiskBus.self, forKey: .diskBus) ?? .ide
+        cdromISOPath = try c.decodeIfPresent(String.self, forKey: .cdromISOPath)
+        floppyPath = try c.decodeIfPresent(String.self, forKey: .floppyPath)
+        extraDrives = try c.decodeIfPresent([VMExtraDrive].self, forKey: .extraDrives) ?? []
+        bootFromCD = try c.decodeIfPresent(Bool.self, forKey: .bootFromCD) ?? false
+        audio = try c.decodeIfPresent(VMAudioHardware.self, forKey: .audio) ?? .none
+        network = try c.decodeIfPresent(VMNetworkHardware.self, forKey: .network) ?? .rtl8139
+        macAddress = try c.decodeIfPresent(String.self, forKey: .macAddress) ?? VMConfig.randomMacAddress()
+        usbTablet = try c.decodeIfPresent(Bool.self, forKey: .usbTablet) ?? true
+        clipboardSharing = try c.decodeIfPresent(Bool.self, forKey: .clipboardSharing) ?? false
+        rtcLocalTime = try c.decodeIfPresent(Bool.self, forKey: .rtcLocalTime) ?? true
+        extraQemuArgs = try c.decodeIfPresent(String.self, forKey: .extraQemuArgs) ?? ""
+        sourceUtmPath = try c.decodeIfPresent(String.self, forKey: .sourceUtmPath)
+        utmSuspendedWarning = try c.decodeIfPresent(Bool.self, forKey: .utmSuspendedWarning) ?? false
+        iconName = try c.decodeIfPresent(String.self, forKey: .iconName)
+        screenshotPath = try c.decodeIfPresent(String.self, forKey: .screenshotPath)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 
     public static func randomMacAddress() -> String {

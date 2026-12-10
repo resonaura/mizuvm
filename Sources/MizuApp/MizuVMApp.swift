@@ -56,5 +56,15 @@ struct MizuVMApp: App {
                 .keyboardShortcut("r", modifiers: .command)
             }
         }
+
+        WindowGroup(id: "vm-display", for: UUID.self) { $vmId in
+            if let vmId {
+                VMDisplayWindow(vmId: vmId)
+                    .environmentObject(model)
+            }
+        }
+        .windowStyle(.automatic)
+        .windowToolbarStyle(.unified(showsTitle: true))
+        .defaultSize(width: 1024, height: 768)
     }
 }

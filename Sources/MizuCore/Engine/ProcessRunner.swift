@@ -2,7 +2,7 @@ import Foundation
 
 public struct ProcessEvent: Sendable {
     public enum Kind: Sendable {
-        case started(pid: Int32, qmpSocketPath: String)
+        case started(pid: Int32, qmpSocketPath: String, vncSocketPath: String?)
         case logLine(String)
         case exited(status: Int32)
     }
@@ -21,6 +21,7 @@ public actor ProcessRunner {
         let process: Process
         let caffeinate: Process?
         let qmpSocketPath: String
+        let vncSocketPath: String?
         let pipe: Pipe
     }
 
@@ -44,8 +45,11 @@ public actor ProcessRunner {
             return
         }
 
-        // Remove any stale QMP socket left behind by an earlier crash
+        // Remove any stale QMP/VNC sockets left behind by an earlier crash
         try? FileManager.default.removeItem(atPath: spec.qmpSocketPath)
+        if let vnc = spec.vncSocketPath {
+            try? FileManager.default.removeItem(atPath: vnc)
+        }
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: spec.executablePath)
@@ -95,9 +99,10 @@ public actor ProcessRunner {
             process: proc,
             caffeinate: caff,
             qmpSocketPath: spec.qmpSocketPath,
+            vncSocketPath: spec.vncSocketPath,
             pipe: pipe
         )
-        callback(ProcessEvent(vmId: vmId, kind: .started(pid: pid, qmpSocketPath: spec.qmpSocketPath)))
+        callback(ProcessEvent(vmId: vmId, kind: .started(pid: pid, qmpSocketPath: spec.qmpSocketPath, vncSocketPath: spec.vncSocketPath)))
     }
 
     public func forceStop(_ vmId: UUID) {
@@ -124,6 +129,9 @@ public actor ProcessRunner {
         if let entry = active.removeValue(forKey: vmId) {
             entry.caffeinate?.terminate()
             try? FileManager.default.removeItem(atPath: entry.qmpSocketPath)
+            if let vnc = entry.vncSocketPath {
+                try? FileManager.default.removeItem(atPath: vnc)
+            }
         }
         onEvent(ProcessEvent(vmId: vmId, kind: .exited(status: status)))
     }

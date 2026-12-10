@@ -79,7 +79,7 @@ public struct RuntimeLocator: Sendable {
     }
 
     public func locateQemuBinary(for architecture: VMArchitecture, backend: VMBackend, customAeroRoot: String? = nil) -> String? {
-        if backend == .aero3d && architecture == .x86_64 {
+        if backend == .aero3d && (architecture == .x86_64 || architecture == .i386) {
             return locateAeroRuntime(customRoot: customAeroRoot)?.qemuX86_64
         }
         let name = architecture.qemuBinaryName
@@ -111,10 +111,11 @@ public struct RuntimeLocator: Sendable {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
         let dirs = [
-            "\(home)/Downloads/Haus-UTM-CDs",
-            "\(home)/Downloads/aero-on-apple-silicon",
-            "\(home)/Downloads",
+            "\(home)/Library/Application Support/mizuVM/drivers",
             "\(home)/Library/Application Support/mizuVM/isos",
+            "\(home)/Downloads/aero-on-apple-silicon",
+            "\(home)/Downloads/Haus-UTM-CDs",
+            "\(home)/Downloads",
         ]
         var seen = Set<String>()
         var results: [DiscoveredISO] = []

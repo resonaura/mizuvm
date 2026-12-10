@@ -1,0 +1,214 @@
+import Foundation
+
+public struct RfbFramebuffer: Sendable {
+    public let width: Int
+    public let height: Int
+    public let bytesPerRow: Int
+    public let pixels: Data
+
+    public init(width: Int, height: Int, bytesPerRow: Int, pixels: Data) {
+        self.width = width
+        self.height = height
+        self.bytesPerRow = bytesPerRow
+        self.pixels = pixels
+    }
+}
+
+public enum RfbEvent: Sendable {
+    case connected(width: Int, height: Int, serverName: String)
+    case frame(RfbFramebuffer)
+    case resized(width: Int, height: Int)
+    case serverClipboard(String)
+    case bell
+    case disconnected(reason: String?)
+}
+
+public enum RfbError: Error, LocalizedError, Equatable {
+    case socketPathTooLong(String)
+    case connectFailed(String, Int32)
+    case handshakeFailed(String)
+    case ioClosed
+
+    public var errorDescription: String? {
+        switch self {
+        case .socketPathTooLong(let p): return "VNC socket path too long: \(p)"
+        case .connectFailed(let p, let err): return "Could not connect to VNC socket \(p) (errno \(err))"
+        case .handshakeFailed(let msg): return "RFB handshake failed: \(msg)"
+        case .ioClosed: return "RFB connection closed"
+        }
+    }
+}
+
+public enum RfbWire {
+    public static func encodeSetPixelFormatBGRA32() -> [UInt8] {
+        // msg 0, 3 pad bytes, 16-byte PIXEL_FORMAT:
+        // bpp=32, depth=24, bigEndian=0, trueColor=1, rMax=255, gMax=255, bMax=255, rShift=16, gShift=8, bShift=0, 3 pad
+        [
+            0, 0, 0, 0,
+            32, 24, 0, 1,
+            0, 255, 0, 255, 0, 255,
+            16, 8, 0,
+            0, 0, 0,
+        ]
+    }
+
+    public static func encodeSetEncodings(_ encodings: [Int32]) -> [UInt8] {
+        var out: [UInt8] = [2, 0, UInt8((encodings.count >> 8) & 0xFF), UInt8(encodings.count & 0xFF)]
+        out.reserveCapacity(4 + encodings.count * 4)
+        for enc in encodings {
+            let u = UInt32(bitPattern: enc)
+            out.append(UInt8((u >> 24) & 0xFF))
+            out.append(UInt8((u >> 16) & 0xFF))
+            out.append(UInt8((u >> 8) & 0xFF))
+            out.append(UInt8(u & 0xFF))
+        }
+        return out
+    }
+
+    public static func encodeFramebufferUpdateRequest(
+        incremental: Bool,
+        x: UInt16,
+        y: UInt16,
+        width: UInt16,
+        height: UInt16
+    ) -> [UInt8] {
+        [
+            3, incremental ? 1 : 0,
+            UInt8(x >> 8), UInt8(x & 0xFF),
+            UInt8(y >> 8), UInt8(y & 0xFF),
+            UInt8(width >> 8), UInt8(width & 0xFF),
+            UInt8(height >> 8), UInt8(height & 0xFF),
+        ]
+    }
+
+    public static func encodeKeyEvent(down: Bool, keysym: UInt32) -> [UInt8] {
+        [
+            4, down ? 1 : 0, 0, 0,
+            UInt8((keysym >> 24) & 0xFF),
+            UInt8((keysym >> 16) & 0xFF),
+            UInt8((keysym >> 8) & 0xFF),
+            UInt8(keysym & 0xFF),
+        ]
+    }
+
+    public static func encodeQemuExtendedKeyEvent(down: Bool, keysym: UInt32, xtScancode: UInt32) -> [UInt8] {
+        let downFlag: UInt16 = down ? 1 : 0
+        return [
+            255, 0,
+            UInt8(downFlag >> 8), UInt8(downFlag & 0xFF),
+            UInt8((keysym >> 24) & 0xFF),
+            UInt8((keysym >> 16) & 0xFF),
+            UInt8((keysym >> 8) & 0xFF),
+            UInt8(keysym & 0xFF),
+            UInt8((xtScancode >> 24) & 0xFF),
+            UInt8((xtScancode >> 16) & 0xFF),
+            UInt8((xtScancode >> 8) & 0xFF),
+            UInt8(xtScancode & 0xFF),
+        ]
+    }
+
+    public static func encodePointerEvent(x: UInt16, y: UInt16, buttonMask: UInt8) -> [UInt8] {
+        [
+            5, buttonMask,
+            UInt8(x >> 8), UInt8(x & 0xFF),
+            UInt8(y >> 8), UInt8(y & 0xFF),
+        ]
+    }
+
+    public static func encodeSetDesktopSize(width: UInt16, height: UInt16) -> [UInt8] {
+        // msg 251, pad 0, desktopW, desktopH, numScreens=1, pad 0, screen{id=0, x=0, y=0, w, h, flags=0}
+        [
+            251, 0,
+            UInt8(width >> 8), UInt8(width & 0xFF),
+            UInt8(height >> 8), UInt8(height & 0xFF),
+            1, 0,
+            0, 0, 0, 0,
+            0, 0,
+            0, 0,
+            UInt8(width >> 8), UInt8(width & 0xFF),
+            UInt8(height >> 8), UInt8(height & 0xFF),
+            0, 0, 0, 0,
+        ]
+    }
+
+    public static func readU16(_ buf: [UInt8], at i: Int) -> UInt16 {
+        (UInt16(buf[i]) << 8) | UInt16(buf[i + 1])
+    }
+
+    public static func readU32(_ buf: [UInt8], at i: Int) -> UInt32 {
+        (UInt32(buf[i]) << 24) | (UInt32(buf[i + 1]) << 16) | (UInt32(buf[i + 2]) << 8) | UInt32(buf[i + 3])
+    }
+
+    public static func appendU32(_ buf: inout [UInt8], _ v: UInt32) {
+        buf.append(UInt8((v >> 24) & 0xFF))
+        buf.append(UInt8((v >> 16) & 0xFF))
+        buf.append(UInt8((v >> 8) & 0xFF))
+        buf.append(UInt8(v & 0xFF))
+    }
+
+    public static func blitRaw(
+        src: [UInt8],
+        dst: inout [UInt8],
+        fbWidth: Int,
+        fbHeight: Int,
+        rx: Int,
+        ry: Int,
+        rw: Int,
+        rh: Int
+    ) {
+        guard rw > 0, rh > 0, rx >= 0, ry >= 0 else { return }
+        let clampedW = min(rw, fbWidth - rx)
+        let clampedH = min(rh, fbHeight - ry)
+        guard clampedW > 0, clampedH > 0 else { return }
+        let srcStride = rw * 4
+        let dstStride = fbWidth * 4
+        let copyBytes = clampedW * 4
+
+        src.withUnsafeBytes { srcRaw in
+            dst.withUnsafeMutableBytes { dstRaw in
+                guard let sBase = srcRaw.baseAddress, let dBase = dstRaw.baseAddress else { return }
+                for row in 0..<clampedH {
+                    let sPtr = sBase.advanced(by: row * srcStride)
+                    let dPtr = dBase.advanced(by: (ry + row) * dstStride + rx * 4)
+                    memcpy(dPtr, sPtr, copyBytes)
+                }
+            }
+        }
+    }
+
+    public static func copyRect(
+        buf: inout [UInt8],
+        fbWidth: Int,
+        fbHeight: Int,
+        srcX: Int,
+        srcY: Int,
+        dstX: Int,
+        dstY: Int,
+        rw: Int,
+        rh: Int
+    ) {
+        guard rw > 0, rh > 0, srcX >= 0, srcY >= 0, dstX >= 0, dstY >= 0 else { return }
+        let clampedW = min(rw, min(fbWidth - srcX, fbWidth - dstX))
+        let clampedH = min(rh, min(fbHeight - srcY, fbHeight - dstY))
+        guard clampedW > 0, clampedH > 0 else { return }
+        let rowStride = fbWidth * 4
+        let copyBytes = clampedW * 4
+
+        buf.withUnsafeMutableBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            if dstY > srcY {
+                for row in Swift.stride(from: clampedH - 1, through: 0, by: -1) {
+                    let sPtr = base.advanced(by: (srcY + row) * rowStride + srcX * 4)
+                    let dPtr = base.advanced(by: (dstY + row) * rowStride + dstX * 4)
+                    memmove(dPtr, sPtr, copyBytes)
+                }
+            } else {
+                for row in 0..<clampedH {
+                    let sPtr = base.advanced(by: (srcY + row) * rowStride + srcX * 4)
+                    let dPtr = base.advanced(by: (dstY + row) * rowStride + dstX * 4)
+                    memmove(dPtr, sPtr, copyBytes)
+                }
+            }
+        }
+    }
+}

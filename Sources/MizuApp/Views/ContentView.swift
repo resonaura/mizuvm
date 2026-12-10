@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
     @StateObject private var columnVisibility = StateBox<NavigationSplitViewVisibility>(.all)
 
     var body: some View {
@@ -14,6 +15,11 @@ struct ContentView: View {
                 VMDetailView(vm: vm)
             } else {
                 emptyState
+            }
+        }
+        .onAppear {
+            model.openDisplayWindowAction = { id in
+                openWindow(id: "vm-display", value: id)
             }
         }
         .overlay(alignment: .bottom) {

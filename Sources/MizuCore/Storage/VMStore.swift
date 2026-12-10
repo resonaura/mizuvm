@@ -14,6 +14,7 @@ public final class VMStore: Sendable {
     public let appSupportDir: String
     public let vmsFilePath: String
     public let disksDir: String
+    public let driversDir: String
     public let logsDir: String
     public let screenshotsDir: String
     public let pipelineCacheDir: String
@@ -31,12 +32,13 @@ public final class VMStore: Sendable {
         self.appSupportDir = root
         self.vmsFilePath = "\(root)/vms.json"
         self.disksDir = "\(root)/disks"
+        self.driversDir = "\(root)/drivers"
         self.logsDir = "\(root)/logs"
         self.screenshotsDir = "\(root)/screenshots"
         self.pipelineCacheDir = "\(root)/pipelines"
 
         let fm = FileManager.default
-        for dir in [root, disksDir, logsDir, screenshotsDir, pipelineCacheDir] {
+        for dir in [root, disksDir, driversDir, logsDir, screenshotsDir, pipelineCacheDir] {
             try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
         }
     }
@@ -69,6 +71,24 @@ public final class VMStore: Sendable {
         // macOS sun_path is capped at 104 bytes; keep path short in /tmp
         let shortId = String(vmId.uuidString.prefix(12)).lowercased()
         return "/tmp/mizuvm-\(shortId).sock"
+    }
+
+    public func vncSocketPath(for vmId: UUID) -> String {
+        let shortId = String(vmId.uuidString.prefix(12)).lowercased()
+        return "/tmp/mizuvm-\(shortId).vnc"
+    }
+
+    public func recommendedDriverISO(for osFamily: VMOSFamily) -> String? {
+        let name: String
+        switch osFamily {
+        case .windowsVista, .windows7: name = "mizu-drivers-vista.iso"
+        case .windowsXP, .windows2000: name = "mizu-drivers-xp.iso"
+        case .windows98, .windowsME: name = "mizu-drivers-win98-me.iso"
+        case .windows95: name = "mizu-drivers-win95.iso"
+        case .linux, .other: return nil
+        }
+        let path = "\(driversDir)/\(name)"
+        return FileManager.default.fileExists(atPath: path) ? path : nil
     }
 
     public func screenshotPath(for vmId: UUID) -> String {
@@ -134,7 +154,8 @@ public final class VMStore: Sendable {
         var aeroFamilies = Set<VMOSFamily>()
 
         // 1. Discover Aero 3D Vista/Win7 disks inside aero-on-apple-silicon/vms/
-        if let aero = locator.locateAeroRuntime() {
+        let aero = locator.locateAeroRuntime()
+        if let aero {
             let vmsDir = "\(aero.rootDir)/vms"
             if let items = try? fm.contentsOfDirectory(atPath: vmsDir) {
                 for item in items.sorted() where item.lowercased().hasSuffix(".qcow2") {
@@ -144,7 +165,8 @@ public final class VMStore: Sendable {
                     let presetId = isWin7 ? "win7-aero" : "vista-aero"
                     if let preset = VMPreset.all.first(where: { $0.id == presetId }) {
                         let name = isWin7 ? "Windows 7" : "Windows Vista"
-                        var cfg = preset.makeConfig(name, diskPath, aero.guestToolsISO)
+                        let bestISO = recommendedDriverISO(for: preset.osFamily) ?? aero.guestToolsISO
+                        var cfg = preset.makeConfig(name, diskPath, bestISO)
                         let utmVistaShot = "\(home)/Downloads/Windows Vista.utm/screenshot.png"
                         if !isWin7 && fm.fileExists(atPath: utmVistaShot) {
                             cfg.screenshotPath = utmVistaShot
@@ -162,9 +184,18 @@ public final class VMStore: Sendable {
         if let items = try? fm.contentsOfDirectory(atPath: downloads) {
             for item in items.sorted() where item.lowercased().hasSuffix(".utm") {
                 let bundle = "\(downloads)/\(item)"
-                if let cfg = try? importer.importBundle(at: bundle) {
+                if var cfg = try? importer.importBundle(at: bundle) {
                     if aeroFamilies.contains(cfg.osFamily) {
                         continue
+                    }
+                    if let driverISO = recommendedDriverISO(for: cfg.osFamily) {
+                        cfg.cdromISOPath = driverISO
+                    }
+                    if aero != nil && (cfg.osFamily == .windowsXP || cfg.osFamily == .windows98 || cfg.osFamily == .windowsME) {
+                        cfg.backend = .aero3d
+                        cfg.display = .vmvga
+                        cfg.vramMB = cfg.osFamily == .windowsXP ? 128 : 64
+                        cfg.dynamicResolution = (cfg.osFamily == .windowsXP)
                     }
                     found.append(cfg)
                 }

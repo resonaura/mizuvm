@@ -25,6 +25,24 @@ final class QemuArgBuilderTests: XCTestCase {
         XCTAssertTrue(spec.arguments.contains("unix:/tmp/test-w95.sock,server=on,wait=off"))
     }
 
+    func testNativeWindowVncArgs() throws {
+        let preset = try XCTUnwrap(VMPreset.all.first { $0.id == "win95" })
+        var config = preset.makeConfig("Windows 95", "/tmp/win95.qcow2", nil)
+        config.displayMode = .nativeWindow
+        let spec = try QemuArgBuilder().build(
+            config: config,
+            qmpSocketPath: "/tmp/test-w95.sock",
+            vncSocketPath: "/tmp/test-w95.vnc",
+            logsDir: "/tmp/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false
+        )
+        XCTAssertEqual(spec.vncSocketPath, "/tmp/test-w95.vnc")
+        XCTAssertTrue(spec.arguments.contains("none"))
+        XCTAssertTrue(spec.arguments.contains("unix:/tmp/test-w95.vnc"))
+        XCTAssertFalse(spec.arguments.contains("cocoa"))
+    }
+
     func testXpExtraDriveArgs() throws {
         let preset = try XCTUnwrap(VMPreset.all.first { $0.id == "winxp" })
         var config = preset.makeConfig("Windows XP", "/tmp/xp.qcow2", nil)

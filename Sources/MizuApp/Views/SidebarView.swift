@@ -147,6 +147,9 @@ struct SidebarView: View {
     private func vmContextMenu(_ vm: VMConfig) -> some View {
         let running = model.runtimeState(for: vm.id).status == .running
         if running {
+            if vm.displayMode == .nativeWindow {
+                Button("Open Display Window") { model.openDisplayWindow(vm.id) }
+            }
             Button("Shut Down") { model.gracefulShutdownVM(vm.id) }
             Button("Force Stop") { model.forceStopVM(vm.id) }
             Button("Snapshots…") { model.snapshotsVMId = vm.id }

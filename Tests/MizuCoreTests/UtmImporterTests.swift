@@ -57,5 +57,11 @@ final class UtmImporterTests: XCTestCase {
         XCTAssertEqual(imported.extraDrives.count, 1)
         XCTAssertEqual(imported.extraDrives.first?.path, "\(dataDir)/extra.qcow2")
         XCTAssertTrue(imported.utmSuspendedWarning)
+        XCTAssertTrue(UtmImporter.isBundleSuspended(at: bundle))
+
+        // Clearing SuspendIdentifier in snapshots.plist immediately clears live suspended state
+        let clearedData = try PropertyListSerialization.data(fromPropertyList: ["Version": 1], format: .xml, options: 0)
+        try clearedData.write(to: URL(fileURLWithPath: "\(bundle)/snapshots.plist"))
+        XCTAssertFalse(UtmImporter.isBundleSuspended(at: bundle))
     }
 }

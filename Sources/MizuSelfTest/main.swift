@@ -25,11 +25,14 @@ struct MizuSelfTestRunner {
             ("QemuArgBuilder Win95 i386 Pentium", testWin95Args),
             ("QemuArgBuilder XP MTTCG + Extra Disk", testXpExtraDriveArgs),
             ("QemuArgBuilder Vista Aero 3D VMVGA + DXVK", testVistaAeroArgs),
+            ("QemuArgBuilder Native Display Window VNC + Aero Keymaps", testNativeWindowVncArgs),
             ("QemuArgBuilder Shell Argument Splitting", testShellArgSplitter),
-            ("UtmImporter Synthetic Bundle + Suspended Guard", testUtmImport),
+            ("UtmImporter Synthetic Bundle + Live Suspend Sync", testUtmImport),
             ("VMStore JSON Roundtrip Persistence", testVMStoreRoundtrip),
             ("QmpClient Snapshot Table Parser", testParseSnapshots),
             ("QmpClient Live Unix Socket Handshake + Powerdown", testLiveUnixSocketQmp),
+            ("KeyCodeMap + RfbWire Protocol Encoders", testRfbWireAndKeys),
+            ("RfbClient Live Unix Socket Handshake + BGRA Frame", testLiveRfbLoopback),
         ]
 
         var passed = 0
@@ -167,6 +170,11 @@ struct MizuSelfTestRunner {
         try assertEq(imported.display, .stdVGA)
         try assertEq(imported.extraDrives.count, 1)
         try assertTrue(imported.utmSuspendedWarning, "expected suspended warning")
+        try assertTrue(UtmImporter.isBundleSuspended(at: bundle), "expected live suspended == true")
+
+        try PropertyListSerialization.data(fromPropertyList: ["Version": 1], format: .xml, options: 0)
+            .write(to: URL(fileURLWithPath: "\(bundle)/snapshots.plist"))
+        try assertTrue(!UtmImporter.isBundleSuspended(at: bundle), "expected live suspended == false after clear")
     }
 
     static func testVMStoreRoundtrip() throws {
@@ -250,5 +258,120 @@ struct MizuSelfTestRunner {
         try assertEq(seen.count, 2)
         try assertTrue(seen[0].contains("qmp_capabilities"), "missing qmp_capabilities")
         try assertTrue(seen[1].contains("system_powerdown"), "missing system_powerdown")
+    }
+
+    static func testNativeWindowVncArgs() throws {
+        guard let preset = VMPreset.all.first(where: { $0.id == "win95" }) else {
+            throw AssertionFailure(description: "Missing win95 preset")
+        }
+        var config = preset.makeConfig("Windows 95", "/tmp/win95.qcow2", nil)
+        config.displayMode = .nativeWindow
+        let spec = try QemuArgBuilder().build(
+            config: config,
+            qmpSocketPath: "/tmp/test-w95.sock",
+            vncSocketPath: "/tmp/test-w95.vnc",
+            logsDir: "/tmp/logs",
+            pipelineCacheDir: "/tmp/cache",
+            verifyDiskExists: false
+        )
+        try assertEq(spec.vncSocketPath, "/tmp/test-w95.vnc")
+        try assertTrue(spec.arguments.contains("none"), "expected -display none")
+        try assertTrue(spec.arguments.contains("unix:/tmp/test-w95.vnc"), "expected -vnc unix socket")
+        try assertTrue(!spec.arguments.contains("cocoa"), "should not pass cocoa in native window mode")
+    }
+
+    static func testRfbWireAndKeys() throws {
+        let a = KeyCodeMap.map(macKeyCode: 0x00)
+        try assertEq(a?.xtScancode, 0x1E)
+        let up = KeyCodeMap.map(macKeyCode: 0x7E)
+        try assertEq(up?.xtScancode, 0xC8)
+        let extKey = RfbWire.encodeQemuExtendedKeyEvent(down: true, keysym: 0x61, xtScancode: 0x1E)
+        try assertEq(extKey, [255, 0, 0, 1, 0, 0, 0, 0x61, 0, 0, 0, 0x1E])
+        let resize = RfbWire.encodeSetDesktopSize(width: 1280, height: 800)
+        try assertEq(resize.count, 24)
+        try assertEq(resize[0], 251)
+    }
+
+    static func testLiveRfbLoopback() async throws {
+        let sockPath = "/tmp/mizuvm-rfb-self-\(getpid()).vnc"
+        try? FileManager.default.removeItem(atPath: sockPath)
+        defer { try? FileManager.default.removeItem(atPath: sockPath) }
+
+        let serverFd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        try assertTrue(serverFd >= 0, "rfb socket failed")
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(sockPath.utf8CString)
+        withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
+            ptr.withMemoryRebound(to: CChar.self, capacity: bytes.count) { dest in
+                for i in 0..<bytes.count { dest[i] = bytes[i] }
+            }
+        }
+        let bindRes = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(serverFd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        try assertEq(bindRes, 0, "rfb bind failed")
+        try assertEq(Darwin.listen(serverFd, 1), 0, "rfb listen failed")
+
+        let serverTask = Task.detached {
+            defer { Darwin.close(serverFd) }
+            let cfd = Darwin.accept(serverFd, nil, nil)
+            guard cfd >= 0 else { return }
+            defer { Darwin.close(cfd) }
+
+            func send(_ data: [UInt8]) { _ = data.withUnsafeBytes { Darwin.write(cfd, $0.baseAddress!, data.count) } }
+            func recvExact(_ n: Int) {
+                var buf = [UInt8](repeating: 0, count: n)
+                var got = 0
+                while got < n {
+                    let r = Darwin.read(cfd, &buf[got], n - got)
+                    if r <= 0 { break }
+                    got += r
+                }
+            }
+            send(Array("RFB 003.008\n".utf8))
+            recvExact(12)
+            send([1, 1])
+            recvExact(1)
+            send([0, 0, 0, 0])
+            recvExact(1)
+            var serverInit: [UInt8] = [0, 4, 0, 4]
+            serverInit.append(contentsOf: [32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0])
+            serverInit.append(contentsOf: [0, 0, 0, 4, 0x54, 0x65, 0x73, 0x74])
+            send(serverInit)
+            recvExact(20)
+            recvExact(28)
+            recvExact(10)
+            var fbu: [UInt8] = [0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0]
+            for _ in 0..<4 { fbu.append(contentsOf: [0xFF, 0x80, 0x10, 0x00]) }
+            send(fbu)
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+
+        final class FrameBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var fb: RfbFramebuffer?
+            func set(_ v: RfbFramebuffer) { lock.lock(); fb = v; lock.unlock() }
+            func get() -> RfbFramebuffer? { lock.lock(); defer { lock.unlock() }; return fb }
+        }
+        let box = FrameBox()
+        let client = RfbClient(socketPath: sockPath) { event in
+            if case .frame(let fb) = event { box.set(fb) }
+        }
+        client.start(retrySeconds: 3.0)
+        for _ in 0..<40 {
+            if box.get() != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        client.stop()
+        await serverTask.value
+        guard let fb = box.get() else { throw AssertionFailure(description: "No RFB frame received") }
+        try assertEq(fb.width, 4)
+        try assertEq(fb.height, 4)
+        try assertEq(fb.pixels[0], 0xFF)
+        try assertEq(fb.pixels[1], 0x80)
+        try assertEq(fb.pixels[2], 0x10)
     }
 }

@@ -59,6 +59,15 @@ struct VMDetailView: View {
                     }
                     .help("Start Virtual Machine")
                 } else {
+                    if vm.displayMode == .nativeWindow {
+                        Button {
+                            model.openDisplayWindow(vm.id)
+                        } label: {
+                            Label("Display", systemImage: "macwindow")
+                        }
+                        .help("Open VM Display Window")
+                    }
+
                     Button {
                         model.gracefulShutdownVM(vm.id)
                     } label: {
@@ -108,9 +117,22 @@ struct VMDetailView: View {
             Text("Saved state active in UTM. Shut it down cleanly in UTM before launching here.")
                 .font(.callout)
             Spacer()
+            Button("Recheck") {
+                if !model.syncExternalUtmStates() {
+                    model.showToast("Still marked suspended in UTM")
+                } else {
+                    model.showToast("Updated UTM state")
+                }
+            }
+            .mizuGlassButton()
+            .controlSize(.small)
+
             Button("Clear Warning") {
                 var cleared = vm
                 cleared.utmSuspendedWarning = false
+                if cleared.notes == UtmImporter.suspendedAutoNote {
+                    cleared.notes = ""
+                }
                 model.updateVM(cleared)
             }
             .mizuGlassButton()
@@ -226,6 +248,11 @@ struct VMDetailView: View {
                         .buttonStyle(.plain)
 
                         if isRunning {
+                            if vm.displayMode == .nativeWindow {
+                                dockIconButton("macwindow", help: "Open Display Window", tint: accent.opacity(0.45)) {
+                                    model.openDisplayWindow(vm.id)
+                                }
+                            }
                             dockIconButton("stop.fill", help: "Force Stop", tint: .red.opacity(0.35)) {
                                 model.forceStopVM(vm.id)
                             }

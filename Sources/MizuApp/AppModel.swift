@@ -8,6 +8,7 @@ final class AppModel: ObservableObject {
     @Published var vms: [VMConfig] = []
     @Published var selectedVMId: UUID?
     @Published var runtimeStates: [UUID: VMRuntimeState] = [:]
+    @Published var displaySessions: [UUID: VMDisplaySession] = [:]
     @Published var discoveredISOs: [DiscoveredISO] = []
     @Published var aeroRuntime: AeroRuntimePaths?
     @Published var qemuX86Available: Bool = false
@@ -20,10 +21,13 @@ final class AppModel: ObservableObject {
     @Published var toastMessage: String?
     @Published var errorMessage: String?
 
+    var openDisplayWindowAction: ((UUID) -> Void)?
+
     let store: VMStore
     let locator: RuntimeLocator
     let argBuilder: QemuArgBuilder
     private var runner: ProcessRunner!
+    private var appActiveObserver: NSObjectProtocol?
 
     init(store: VMStore = VMStore(), locator: RuntimeLocator = .shared) {
         self.store = store
@@ -38,6 +42,17 @@ final class AppModel: ObservableObject {
 
         refreshEnvironment()
         loadOrDiscoverVMs()
+
+        // Automatically re-sync UTM suspended state whenever user switches back from UTM
+        appActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncExternalUtmStates()
+            }
+        }
     }
 
     var selectedVM: VMConfig? {
@@ -65,14 +80,46 @@ final class AppModel: ObservableObject {
             }
         }
         vms = loaded
+        syncExternalUtmStates()
         if selectedVMId == nil || !vms.contains(where: { $0.id == selectedVMId }) {
             selectedVMId = vms.first?.id
         }
         refreshAllDiskStats()
     }
 
+    /// Re-checks every UTM-backed VM's live `snapshots.plist` so stopping or shutting down a VM
+    /// inside UTM immediately clears its suspended warning here without manual intervention.
+    @discardableResult
+    func syncExternalUtmStates() -> Bool {
+        var changed = false
+        let fm = FileManager.default
+        for idx in vms.indices {
+            guard let utmPath = vms[idx].sourceUtmPath, !utmPath.isEmpty else { continue }
+            let liveSuspended = UtmImporter.isBundleSuspended(at: utmPath)
+            if vms[idx].utmSuspendedWarning != liveSuspended {
+                vms[idx].utmSuspendedWarning = liveSuspended
+                if !liveSuspended && vms[idx].notes == UtmImporter.suspendedAutoNote {
+                    vms[idx].notes = ""
+                } else if liveSuspended && vms[idx].notes.isEmpty {
+                    vms[idx].notes = UtmImporter.suspendedAutoNote
+                }
+                changed = true
+            }
+            let utmShot = "\(utmPath)/screenshot.png"
+            if vms[idx].screenshotPath == nil && fm.fileExists(atPath: utmShot) {
+                vms[idx].screenshotPath = utmShot
+                changed = true
+            }
+        }
+        if changed {
+            persist()
+        }
+        return changed
+    }
+
     func rescanLocalVMs() {
         refreshEnvironment()
+        let synced = syncExternalUtmStates()
         let discovered = store.discoverInitialVMs(locator: locator)
         var added = 0
         for candidate in discovered {
@@ -89,6 +136,8 @@ final class AppModel: ObservableObject {
             persist()
             refreshAllDiskStats()
             showToast("Discovered \(added) new VM(s)")
+        } else if synced {
+            showToast("Updated UTM VM states")
         } else {
             showToast("Rescanned ISOs (\(discoveredISOs.count)) and local VMs")
         }
@@ -163,9 +212,11 @@ final class AppModel: ObservableObject {
 
     func launchPreview(for config: VMConfig) -> String {
         let qmp = store.qmpSocketPath(for: config.id)
+        let vnc = config.displayMode == .nativeWindow ? store.vncSocketPath(for: config.id) : nil
         if let spec = try? argBuilder.build(
             config: config,
             qmpSocketPath: qmp,
+            vncSocketPath: vnc,
             logsDir: store.logsDir,
             pipelineCacheDir: store.pipelineCacheDir,
             verifyDiskExists: false
@@ -175,19 +226,26 @@ final class AppModel: ObservableObject {
         return "(QEMU runtime not available for \(config.architecture.rawValue) / \(config.backend.label))"
     }
 
+    func openDisplayWindow(_ id: UUID) {
+        openDisplayWindowAction?(id)
+    }
+
     // MARK: - Lifecycle & QMP
 
     func startVM(_ id: UUID) {
+        syncExternalUtmStates()
         guard let config = vms.first(where: { $0.id == id }) else { return }
         if config.utmSuspendedWarning {
-            errorMessage = "\(config.name) has a saved suspended state in UTM. Shut it down cleanly inside UTM first, then clear the suspended warning in Settings."
+            errorMessage = "\(config.name) has a saved suspended state in UTM. Shut it down cleanly inside UTM first."
             return
         }
         let qmp = store.qmpSocketPath(for: id)
+        let vnc = config.displayMode == .nativeWindow ? store.vncSocketPath(for: id) : nil
         do {
             let spec = try argBuilder.build(
                 config: config,
                 qmpSocketPath: qmp,
+                vncSocketPath: vnc,
                 logsDir: store.logsDir,
                 pipelineCacheDir: store.pipelineCacheDir,
                 verifyDiskExists: true
@@ -195,18 +253,32 @@ final class AppModel: ObservableObject {
             var state = runtimeState(for: id)
             state.status = .starting
             state.lastError = nil
+            state.vncSocketPath = spec.vncSocketPath
             state.logLines.append("==> Launching \(config.name)")
             state.logLines.append("    \(spec.executablePath)")
             runtimeStates[id] = state
+
+            if let vncPath = spec.vncSocketPath {
+                displaySessions[id]?.disconnect()
+                let session = VMDisplaySession(
+                    vmId: id,
+                    socketPath: vncPath,
+                    dynamicResolution: config.dynamicResolution
+                )
+                displaySessions[id] = session
+                openDisplayWindowAction?(id)
+            }
 
             Task {
                 do {
                     try await runner.start(vmId: id, spec: spec)
                 } catch {
                     await MainActor.run {
+                        self.displaySessions.removeValue(forKey: id)?.disconnect()
                         var s = self.runtimeState(for: id)
                         s.status = .error
                         s.lastError = error.localizedDescription
+                        s.vncSocketPath = nil
                         s.logLines.append("ERROR: \(error.localizedDescription)")
                         self.runtimeStates[id] = s
                         self.errorMessage = error.localizedDescription
@@ -332,6 +404,10 @@ final class AppModel: ObservableObject {
     }
 
     func stopAllOnQuit() {
+        for (_, session) in displaySessions {
+            session.disconnect()
+        }
+        displaySessions.removeAll()
         Task {
             await runner.stopAll()
         }
@@ -350,24 +426,36 @@ final class AppModel: ObservableObject {
     private func handleProcessEvent(_ event: ProcessEvent) {
         var state = runtimeState(for: event.vmId)
         switch event.kind {
-        case .started(let pid, let qmp):
+        case .started(let pid, let qmp, let vnc):
             state.status = .running
             state.pid = pid
             state.qmpSocketPath = qmp
+            state.vncSocketPath = vnc
             state.startedAt = Date()
             state.logLines.append("==> Running (PID \(pid), QMP \(qmp))")
+            if let vnc {
+                if let existing = displaySessions[event.vmId] {
+                    existing.connect()
+                } else if let cfg = vms.first(where: { $0.id == event.vmId }) {
+                    let session = VMDisplaySession(vmId: event.vmId, socketPath: vnc, dynamicResolution: cfg.dynamicResolution)
+                    displaySessions[event.vmId] = session
+                    session.connect()
+                }
+            }
         case .logLine(let line):
             state.logLines.append(line)
             if state.logLines.count > 1000 {
                 state.logLines.removeFirst(state.logLines.count - 1000)
             }
         case .exited(let status):
+            displaySessions.removeValue(forKey: event.vmId)?.disconnect()
             state.status = status == 0 || status == 15 ? .stopped : .error
             if status != 0 && status != 15 {
                 state.lastError = "QEMU exited with code \(status)"
             }
             state.pid = nil
             state.qmpSocketPath = nil
+            state.vncSocketPath = nil
             state.startedAt = nil
             state.logLines.append("==> Exited with status \(status)")
             refreshAllDiskStats()

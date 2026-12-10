@@ -38,6 +38,7 @@ public struct VMRuntimeState: Sendable, Equatable {
     public var status: VMRunStatus
     public var pid: Int32?
     public var qmpSocketPath: String?
+    public var vncSocketPath: String?
     public var startedAt: Date?
     public var lastError: String?
     public var logLines: [String]
@@ -46,6 +47,7 @@ public struct VMRuntimeState: Sendable, Equatable {
         status: VMRunStatus = .stopped,
         pid: Int32? = nil,
         qmpSocketPath: String? = nil,
+        vncSocketPath: String? = nil,
         startedAt: Date? = nil,
         lastError: String? = nil,
         logLines: [String] = []
@@ -53,6 +55,7 @@ public struct VMRuntimeState: Sendable, Equatable {
         self.status = status
         self.pid = pid
         self.qmpSocketPath = qmpSocketPath
+        self.vncSocketPath = vncSocketPath
         self.startedAt = startedAt
         self.lastError = lastError
         self.logLines = logLines

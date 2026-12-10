@@ -134,14 +134,7 @@ public struct UtmImporter: Sendable {
         }
 
         // Check UTM snapshots.plist for active suspended state
-        let snapshotsPath = "\(bundlePath)/snapshots.plist"
-        var isSuspended = false
-        if let snapData = try? Data(contentsOf: URL(fileURLWithPath: snapshotsPath)),
-           let snapPlist = try? PropertyListSerialization.propertyList(from: snapData, format: nil) as? [String: Any],
-           let suspendId = snapPlist["SuspendIdentifier"] as? String,
-           !suspendId.isEmpty {
-            isSuspended = true
-        }
+        let isSuspended = Self.isBundleSuspended(at: bundlePath)
 
         if let destinationDir, !isSuspended {
             try fm.createDirectory(atPath: destinationDir, withIntermediateDirectories: true)
@@ -186,7 +179,7 @@ public struct UtmImporter: Sendable {
 
         var notes = ""
         if isSuspended {
-            notes = "Suspended in UTM — shut down in UTM before launching here."
+            notes = Self.suspendedAutoNote
         }
 
         let utmIcon = info["Icon"] as? String
@@ -231,6 +224,20 @@ public struct UtmImporter: Sendable {
             iconName: resolvedIconName,
             screenshotPath: screenshotPath
         )
+    }
+
+    public static let suspendedAutoNote = "Suspended in UTM — shut down in UTM before launching here."
+
+    /// Live-checks a `.utm` bundle's `snapshots.plist` for an active `SuspendIdentifier`.
+    /// Returns `false` as soon as the VM is cleanly shut down or stopped inside UTM.
+    public static func isBundleSuspended(at bundlePath: String) -> Bool {
+        let snapshotsPath = "\(bundlePath)/snapshots.plist"
+        guard let snapData = try? Data(contentsOf: URL(fileURLWithPath: snapshotsPath)),
+              let snapPlist = try? PropertyListSerialization.propertyList(from: snapData, format: nil) as? [String: Any],
+              let suspendId = snapPlist["SuspendIdentifier"] as? String else {
+            return false
+        }
+        return !suspendId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     public static func inferOSFamily(name: String, icon: String?, arch: VMArchitecture) -> VMOSFamily {

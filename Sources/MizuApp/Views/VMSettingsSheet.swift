@@ -126,7 +126,9 @@ struct VMSettingsSheet: View {
                 }
                 .onChange(of: draftBox.value.backend) { _, newBackend in
                     if newBackend == .aero3d {
-                        draftBox.value.architecture = .x86_64
+                        if draftBox.value.architecture == .aarch64 {
+                            draftBox.value.architecture = .x86_64
+                        }
                         draftBox.value.machine = .pc
                         draftBox.value.display = .vmvga
                     } else if draftBox.value.display == .vmvga {
@@ -200,6 +202,12 @@ struct VMSettingsSheet: View {
 
     private var displayTab: some View {
         Form {
+            Picker("Display Window", selection: $draftBox.value.displayMode) {
+                ForEach(VMDisplayMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+
             Picker("Display Adapter", selection: $draftBox.value.display) {
                 ForEach(VMDisplayHardware.allCases) { gpu in
                     Text(gpu.label).tag(gpu)
@@ -229,7 +237,7 @@ struct VMSettingsSheet: View {
             if draft.backend == .aero3d {
                 Stepper("SVGA3D vGPU Generation: \(draft.vgpuGeneration)", value: $draftBox.value.vgpuGeneration, in: 8...10)
                 Toggle("Dynamic Window Auto-Resize (VMVGA_DYNAMIC_RES)", isOn: $draftBox.value.dynamicResolution)
-                Text("Aero 3D routes guest Direct3D 9 / WDDM through DXVK + MoltenVK onto Apple Metal via SDL.")
+                Text("Routes guest Direct3D 9 / OpenGL through DXVK + MoltenVK onto Apple Metal GPU.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
