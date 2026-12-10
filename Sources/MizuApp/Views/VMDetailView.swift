@@ -152,26 +152,9 @@ struct VMDetailView: View {
     }
 
     private var heroStageCard: some View {
-        ZStack {
-            if let shot = vm.screenshotPath, let nsImage = NSImage(contentsOfFile: shot) {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(height: 290)
-                    .clipped()
-                    .overlay(
-                        LinearGradient(
-                            colors: [.black.opacity(0.45), .black.opacity(0.12), .black.opacity(0.55)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .mizuBackgroundExtension()
-            } else {
-                MizuTheme.heroGradient
-                    .frame(height: 290)
-                    .mizuBackgroundExtension()
-            }
+        let heroImage = vm.screenshotPath.flatMap { NSImage(contentsOfFile: $0) }
+        return ZStack {
+            ProgressiveBlurHero(image: heroImage, height: 290)
 
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {

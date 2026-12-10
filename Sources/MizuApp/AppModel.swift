@@ -100,11 +100,13 @@ final class AppModel: ObservableObject {
             let liveSuspended = UtmImporter.isBundleSuspended(at: utmPath)
             if vms[idx].utmSuspendedWarning != liveSuspended {
                 vms[idx].utmSuspendedWarning = liveSuspended
-                if !liveSuspended && vms[idx].notes == UtmImporter.suspendedAutoNote {
-                    vms[idx].notes = ""
-                } else if liveSuspended && vms[idx].notes.isEmpty {
+                if liveSuspended && vms[idx].notes.isEmpty {
                     vms[idx].notes = UtmImporter.suspendedAutoNote
                 }
+                changed = true
+            }
+            if !liveSuspended && vms[idx].notes == UtmImporter.suspendedAutoNote {
+                vms[idx].notes = ""
                 changed = true
             }
             let utmShot = "\(utmPath)/screenshot.png"
