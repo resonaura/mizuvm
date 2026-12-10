@@ -18,7 +18,12 @@ struct SidebarView: View {
                         dragPreview(vm)
                     }
                     .onHover { isHovering in
-                        hoveredId.value = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
+                        let next = isHovering ? vm.id : (hoveredId.value == vm.id ? nil : hoveredId.value)
+                        if hoveredId.value != next {
+                            withAnimation(reduceMotion ? nil : MizuMotion.quick) {
+                                hoveredId.value = next
+                            }
+                        }
                     }
                     .contextMenu {
                         vmContextMenu(vm)
@@ -148,7 +153,8 @@ struct SidebarView: View {
 
             Spacer(minLength: 4)
 
-            if !isRenaming && (hoveredId.value == vm.id || state.status == .running) {
+            if !isRenaming {
+                let showAction = hoveredId.value == vm.id || state.status == .running
                 Button {
                     if state.status == .running {
                         model.gracefulShutdownVM(vm.id)
@@ -164,11 +170,16 @@ struct SidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(state.status == .running ? "Shut Down" : "Start")
-                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                .opacity(showAction ? 1 : 0)
+                .scaleEffect(showAction ? 1 : 0.72)
+                .offset(x: showAction ? 0 : 4)
+                .allowsHitTesting(showAction)
+                .accessibilityHidden(!showAction)
+                .animation(reduceMotion ? nil : MizuMotion.quick, value: showAction)
+                .animation(reduceMotion ? nil : MizuMotion.quick, value: state.status)
             }
         }
         .padding(.vertical, 4)
-        .animation(reduceMotion ? nil : MizuMotion.quick, value: hoveredId.value == vm.id)
     }
 
     private func dragPreview(_ vm: VMConfig) -> some View {
