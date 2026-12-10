@@ -2,53 +2,65 @@ import AppKit
 import SwiftUI
 
 /// Multi-layer Apple-style optical progressive blur backdrop for VM hero screenshots.
-/// Smoothly feathers from deep frosted blur behind the top header bar down to a
-/// 100% sharp screenshot across the middle and bottom.
+/// Dynamically fills its container while anchoring the frosted progressive blur strictly
+/// behind the top header band (~130 pt) so the rest of the screenshot stays 100% sharp.
 struct ProgressiveBlurHero: View {
     let image: NSImage?
-    let height: CGFloat
 
     var body: some View {
-        if let image {
-            ZStack {
-                baseImage(image)
+        GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            let h = max(1, geo.size.height)
+            let headerEnd = min(0.46, 138.0 / h)
 
-                // Top progressive blur behind OS icon, title, and top-right controls
-                blurredLayer(image, radius: 6, topSolid: 0.22, topFadeEnd: 0.48)
-                blurredLayer(image, radius: 14, topSolid: 0.13, topFadeEnd: 0.36)
-                blurredLayer(image, radius: 26, topSolid: 0.06, topFadeEnd: 0.25)
+            if let image {
+                ZStack {
+                    baseImage(image, width: w, height: h)
 
-                // Gentle top-only readability scrim (bottom stays 100% crisp)
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.46), location: 0.0),
-                        .init(color: .black.opacity(0.22), location: 0.22),
-                        .init(color: .clear, location: 0.46),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .frame(height: height)
-            .clipped()
-            .mizuBackgroundExtension()
-        } else {
-            MizuTheme.heroGradient
-                .frame(height: height)
+                    // Top progressive blur behind OS icon, title, and top-right controls
+                    blurredLayer(image, width: w, height: h, radius: 6, topSolid: headerEnd * 0.48, topFadeEnd: headerEnd)
+                    blurredLayer(image, width: w, height: h, radius: 14, topSolid: headerEnd * 0.28, topFadeEnd: headerEnd * 0.78)
+                    blurredLayer(image, width: w, height: h, radius: 26, topSolid: headerEnd * 0.14, topFadeEnd: headerEnd * 0.56)
+
+                    // Gentle top-only readability scrim (middle & bottom stay 100% crisp)
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black.opacity(0.46), location: 0.0),
+                            .init(color: .black.opacity(0.22), location: headerEnd * 0.48),
+                            .init(color: .clear, location: headerEnd),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+                .frame(width: w, height: h)
+                .clipped()
                 .mizuBackgroundExtension()
+            } else {
+                MizuTheme.heroGradient
+                    .frame(width: w, height: h)
+                    .mizuBackgroundExtension()
+            }
         }
     }
 
-    private func baseImage(_ nsImage: NSImage) -> some View {
+    private func baseImage(_ nsImage: NSImage, width: CGFloat, height: CGFloat) -> some View {
         Image(nsImage: nsImage)
             .resizable()
             .aspectRatio(contentMode: .fill)
-            .frame(height: height)
+            .frame(width: width, height: height)
             .clipped()
     }
 
-    private func blurredLayer(_ nsImage: NSImage, radius: CGFloat, topSolid: CGFloat, topFadeEnd: CGFloat) -> some View {
-        baseImage(nsImage)
+    private func blurredLayer(
+        _ nsImage: NSImage,
+        width: CGFloat,
+        height: CGFloat,
+        radius: CGFloat,
+        topSolid: CGFloat,
+        topFadeEnd: CGFloat
+    ) -> some View {
+        baseImage(nsImage, width: width, height: height)
             .blur(radius: radius, opaque: true)
             .mask(
                 LinearGradient(

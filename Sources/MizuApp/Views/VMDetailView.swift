@@ -142,19 +142,20 @@ struct VMDetailView: View {
     }
 
     private var overviewContent: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                heroStageCard
-                hardwareGrid
-            }
-            .padding(22)
+        VStack(spacing: 16) {
+            heroStageCard
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            hardwareGrid
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var heroStageCard: some View {
         let heroImage = vm.screenshotPath.flatMap { NSImage(contentsOfFile: $0) }
         return ZStack {
-            ProgressiveBlurHero(image: heroImage, height: 290)
+            ProgressiveBlurHero(image: heroImage)
 
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {
@@ -260,7 +261,7 @@ struct VMDetailView: View {
                 Spacer()
             }
         }
-        .frame(height: 290)
+        .frame(minHeight: 220, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
